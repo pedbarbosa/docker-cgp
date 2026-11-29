@@ -1,14 +1,16 @@
-version: "3"
 services:
   cgp:
-    image: pedbarbosa/docker-cgp
+    image: pedbarbosa/cgp
     container_name: cgp
+    environment:
+      # the user and group CGP runs as, and its timezone
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Australia/Brisbane
     volumes:
-      - /etc/localtime:/etc/localtime:ro
       - /var/lib/collectd/rrd:/var/lib/collectd/rrd:ro
+      # optional: settings and extra plugin JSON files, see README.md
+      # - ./cgp:/etc/cgp:ro
     ports:
       - 8085:80
-    healthcheck:
-      test: "curl -ILXGET http://localhost"
     restart: unless-stopped
-

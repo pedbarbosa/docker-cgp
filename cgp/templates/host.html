@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import graph_card, time_ranges, host_crumbs, plugin_nav with context %}
+{% block title %}CGP - {{ host }}{% if plugin %} - {{ plugin }}{% endif %}{% endblock %}
+{% block crumbs %}{{ host_crumbs(host, plugin) }}{% endblock %}
+{% block content %}
+<div class="layout">
+  {{ plugin_nav(host, nav, plugin, overview, seconds) }}
+  <div class="graphs-area">
+    <div class="toolbar">
+      {{ time_ranges(terms, selected, request.path ~ "?s=") }}
+      <input type="search" id="filter" placeholder="Filter graphs" aria-label="Filter graphs" autocomplete="off">
+    </div>
+    <p class="notice" id="all-empty" hidden>None of these graphs has data for this time range. Turn on <strong>Empty</strong>, top right, to show them anyway.</p>
+    {% for name, links in sections %}
+    <section class="plugin" id="{{ name }}">
+      <h2><a href="/host/{{ host|urlencode }}/{{ name }}{% if seconds %}?s={{ seconds }}{% endif %}">{{ name }}</a></h2>
+      <div class="graphs">
+        {% for link in links %}{{ graph_card(link) }}{% endfor %}
+      </div>
+    </section>
+    {% else %}
+    <p class="notice">None of the overview's plugins ({{ settings.overview|join(", ") }}) have data on this host. Pick a plugin from the list.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

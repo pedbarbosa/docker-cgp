@@ -1,0 +1,45 @@
+{% macro graph_card(link) -%}
+<figure class="card graph" data-title="{{ link.title|lower }}">
+  <figcaption>
+    <a class="title" href="{{ link.detail }}">{{ link.title }}</a>
+    <span class="links">
+      <a href="/graph.png?{{ link.query }}" title="rrdtool PNG" download>PNG</a>
+    </span>
+  </figcaption>
+  {% if settings.graph_type == "interactive" %}
+  <div class="chart" data-src="/api/graph?{{ link.query }}">
+    <div class="plot" style="height: {{ settings.height }}px"><div class="loading" aria-hidden="true"></div></div>
+  </div>
+  {% else %}
+  <a class="image" href="{{ link.detail }}"><img src="/graph.{{ settings.graph_type }}?{{ link.query }}" alt="{{ link.title }}" loading="lazy"></a>
+  {% endif %}
+</figure>
+{%- endmacro %}
+
+{% macro time_ranges(terms, selected, base_url) -%}
+<div class="segmented" role="group" aria-label="Time range">
+  {% for name, seconds in terms %}
+  <a href="{{ base_url }}{{ seconds }}" {% if seconds == selected %}class="selected" aria-current="true"{% endif %}>{{ name }}</a>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro host_crumbs(host, plugin=None, extra=None) -%}
+<a href="/">Hosts</a>
+<span class="sep">/</span><a href="/host/{{ host|urlencode }}">{{ host }}</a>
+{% if plugin %}<span class="sep">/</span><a href="/host/{{ host|urlencode }}/{{ plugin }}">{{ plugin }}</a>{% endif %}
+{% if extra %}<span class="sep">/</span><span>{{ extra }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro plugin_nav(host, nav, plugin, overview, seconds) -%}
+{% set s = ("?s=" ~ seconds) if seconds else "" %}
+<nav class="plugins" aria-label="Plugins">
+  <h2>Plugins</h2>
+  <ul>
+    <li class="overview"><a href="/host/{{ host|urlencode }}{{ s }}" {% if overview %}class="selected" aria-current="page"{% endif %}>overview</a></li>
+    {% for p in nav %}
+    <li><a href="/host/{{ host|urlencode }}/{{ p }}{{ s }}" {% if p == plugin %}class="selected" aria-current="page"{% endif %}>{{ p }}</a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{%- endmacro %}

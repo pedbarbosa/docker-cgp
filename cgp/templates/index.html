@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block crumbs %}<span>Hosts</span>{% endblock %}
+{% block content %}
+<div class="page">
+{% if no_hosts %}
+<p class="notice crit">No collectd hosts found in <code>{{ settings.datadir }}</code>.</p>
+{% endif %}
+{% for name, cards in sections %}
+<section class="category">
+  <h1>{{ name }}</h1>
+  <div class="hosts">
+  {% for card in cards %}
+    <a class="card host" href="/host/{{ card.host|urlencode }}">
+      <span class="name">{{ card.host }}</span>
+      <span class="metrics">
+      {% if settings.showload and card.load %}
+        <span class="metric" title="Load average over 1, 5 and 15 minutes{% if card.cores %} ({{ card.cores }} CPUs){% endif %}">
+          <span class="label">Load</span>
+          {% for figure in card.load %}<span class="value {{ figure.level if figure }}">{{ "%.2f"|format(figure.value) if figure else "–" }}</span>{% endfor %}
+        </span>
+      {% endif %}
+      {% for label, figure, hint in [("Memory", card.memory, "Memory used"), ("CPU", card.cpu, "CPU used over the last minute")] if figure %}
+        <span class="metric {{ label|lower }}" title="{{ hint }}">
+          <span class="label">{{ label }}</span>
+          <span class="value {{ figure.level }}">{{ figure.value }}%</span>
+          <span class="bar"><span class="{{ figure.level }}" style="width: {{ figure.value }}%"></span></span>
+        </span>
+      {% endfor %}
+      {% if card.updated %}
+        <span class="metric" title="Last update">
+          <span class="label">Updated</span>
+          <time class="ago {{ card.updated.level }}" datetime="{{ card.updated.iso }}" data-epoch="{{ card.updated.epoch }}"
+                data-warn="{{ updated_warn }}" data-crit="{{ updated_crit }}">{{ card.updated.age }} seconds ago</time>
+        </span>
+      {% endif %}
+      </span>
+    </a>
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+</div>
+{% endblock %}
