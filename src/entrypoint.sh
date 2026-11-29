@@ -1,19 +1,26 @@
 #!/bin/sh
-# Serves CGP with gunicorn, or runs the command given instead
+# Serves CGP (cgp-serve), or runs the command given instead, as the user
+# PUID:PGID (1000:1000 by default). Started as root, it gives the image's
+# 'cgp' user those IDs and drops to it; started as another user (docker run
+# --user), it runs as that user.
 set -e
 
-if [ $# -gt 0 ]; then
-  exec "$@"
+[ $# -gt 0 ] || set -- cgp-serve
+
+if [ "$(id -u)" = 0 ]; then
+    PUID=${PUID:-1000}
+    PGID=${PGID:-1000}
+    case "$PUID:$PGID" in
+        *[!0-9:]* | :* | *:) echo "PUID and PGID must be numbers, not '$PUID' and '$PGID'" >&2; exit 1 ;;
+    esac
+    if [ "$(id -u cgp)" != "$PUID" ] || [ "$(id -g cgp)" != "$PGID" ]; then
+        groupmod --non-unique --gid "$PGID" cgp
+        usermod --non-unique --uid "$PUID" --gid "$PGID" cgp
+        # rrdtool's font cache, which it refreshes when fonts change
+        chown -R cgp:cgp /var/cache/fontconfig
+    fi
+    export HOME=/home/cgp USER=cgp
+    exec setpriv --reuid=cgp --regid=cgp --init-groups -- "$@"
 fi
 
-exec gunicorn \
-  --bind "0.0.0.0:${PORT:-80}" \
-  --workers "${CGP_WORKERS:-2}" \
-  --threads "${CGP_THREADS:-8}" \
-  --worker-class gthread \
-  --max-requests "${CGP_MAX_REQUESTS:-5000}" \
-  --max-requests-jitter 500 \
-  --access-logfile - \
-  --forwarded-allow-ips '*' \
-  --no-control-socket \
-  cgp.wsgi:app
+exec "$@"

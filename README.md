@@ -18,12 +18,16 @@ services:
       - /var/lib/collectd/rrd:/var/lib/collectd/rrd:ro
       # optional: settings and extra plugin JSON files, see below
       # - ./cgp:/etc/cgp:ro
+    environment:
+      # the user and group CGP runs as, 1000 by default
+      PUID: "1000"
+      PGID: "1000"
     ports:
       - 8085:80
     restart: unless-stopped
 ```
 
-It is a drop-in replacement for the PHP image: it listens on port 80, reads `/var/lib/collectd/rrd`, and works with the same `curl` healthcheck. It runs as an unprivileged user (uid 10001) with gunicorn, and has its own `HEALTHCHECK`.
+It is a drop-in replacement for the PHP image: it listens on port 80, reads `/var/lib/collectd/rrd`, and works with the same `curl` healthcheck. It runs gunicorn as an unprivileged user, with the IDs in `PUID` and `PGID` (1000 and 1000 when they're unset), and has its own `HEALTHCHECK`. The container starts as root to set those IDs, then drops to them; with `docker run --user` (or compose's `user:`) it runs as that user instead, and ignores `PUID` and `PGID`. `docker exec` runs as root unless given `--user cgp`.
 
 ### What's new compared with the PHP CGP
 
@@ -37,6 +41,7 @@ It is a drop-in replacement for the PHP image: it listens on port 80, reads `/va
 - **Filter box** on host pages, e.g. `temperature` on the SMART page.
 - **Lazy loading**: graphs load as they scroll into view, so long pages (SMART, disks) open quickly.
 - **Responsive layout**: on phones, the plugin list becomes a scrolling bar and graphs take the full width.
+- **All CPU cores in one graph**: each core's usage and their average, first on the cpu page and the only CPU graph on the overview, for hosts with more than one core.
 - **Index cards** showing load (coloured by CPU count), memory used with a bar, and time since the last update. Memory and last update are now on by default.
 - A **PNG download** for every graph, and **PNG and SVG** downloads at detail size.
 
@@ -53,7 +58,7 @@ Checked against CGP `dev` (5b72ff2). The Python CGP is written in its own way ra
 | Host categories by list or regular expression (`cat`) | Same: regular expressions in Python syntax; `/…/` delimiters still accepted |
 | Other hosts under "uncategorized" | Grouped by their plugins (`cat_by_plugin`): "network devices" for hosts with `iwinfo` (OpenWrt), "servers" (`cat_other`) for the rest |
 | "No collectd hosts found" warning | Same |
-| Host overview of the `overview` plugins, and `overview_filter` | Same |
+| Host overview of the `overview` plugins, and `overview_filter` | Same, with one graph of all CPU cores instead of one per core |
 | Plugin list: overview plugins first, then the rest | Same; a scrolling bar instead of the hamburger menu on phones |
 | Graphs sorted with PHP's comparison of numeric strings | Sorted with numbers in names compared by value (`cpu-2` before `cpu-10`), the same on collectd's usual names |
 | Time ranges (`term`), kept when switching plugins | Same, as a segmented control |
@@ -145,7 +150,7 @@ Settings that aren't in the PHP CGP, to keep one graph from taking the host down
 - `docker logs cgp` has every request, errors, and slow requests and rrdtool runs, with the files they read. `CGP_LOG_LEVEL=DEBUG` logs every rrdtool run with its time and output size.
 - `docker exec cgp cgp-diag` lists the container's processes with their memory and CPU time.
 - `docker exec cgp cgp-diag stacks` prints what each gunicorn process's threads are doing to `docker logs`, for one that is stuck or busy.
-- `docker exec cgp cgp-diag <host> [plugin ...]` describes the RRD files of each graph (step, last update, archives) and times drawing it at every time range.
+- `docker exec cgp cgp-diag <host> [plugin ...]` describes the RRD files of each graph (step, last update, archives) and times drawing it at every time range. For stacked graphs such as CPU states, it also says how far their total strays from flat, and which lines have gaps: a gap in one line drops every line stacked on it.
 
 ### Building and testing
 
@@ -160,7 +165,7 @@ The code, in `cgp/`:
 |---|---|
 | `settings.py` | The `Settings` dataclass: defaults, `config.toml` and `CGP_*` variables |
 | `collectd/` | collectd's data: the RRD tree (`DataDir`, `GraphId` naming a graph), plugin JSON (`GraphSpec`), `types.db` |
-| `graphs/` | `build()` makes a graph for a `GraphId`; a module per kind (`default`, `stacked`, `io`, `uptime`) gives both its rrdtool arguments and its chart series |
+| `graphs/` | `build()` makes a graph for a `GraphId`; a module per kind (`default`, `stacked`, `io`, `uptime`, and `cores` for all CPU cores) gives both its rrdtool arguments and its chart series |
 | `rrd/` | Running rrdtool with its limits, `rrdtool info` and `xport`, combining files with different steps, flushing collectd |
 | `web/` | The Flask app: page and graph blueprints, request parameters, the index page's host cards |
 | `diag.py` | `cgp-diag` |
