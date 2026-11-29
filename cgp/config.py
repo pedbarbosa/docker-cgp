@@ -28,6 +28,14 @@ DEFAULTS: dict[str, Any] = {
     # rrdtool executable and extra options for every graph
     "rrdtool": "/usr/bin/rrdtool",
     "rrdtool_opts": [],
+    # limits for each rrdtool process: seconds before it's killed, memory
+    # (address space) in MB, 0 for no limit, and how many run at once in
+    # each gunicorn worker
+    "rrdtool_timeout": 30,
+    "rrdtool_memory": 1024,
+    "rrdtool_jobs": 4,
+    # requests and rrdtool runs that take longer are logged, in seconds
+    "slow_seconds": 5,
     # host categories on the index page: a list of hosts, or a regular
     # expression (Python syntax) matched against host names
     "cat": {},

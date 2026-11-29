@@ -2,6 +2,10 @@
 
 rrdtool runs without a shell, so arguments need no shell escaping; values
 inside graph definitions are still escaped for rrdtool itself (rrd_escape).
+
+Each rrdtool process is limited in time (`rrdtool_timeout`), memory
+(`rrdtool_memory`) and how many run at once in a worker (`rrdtool_jobs`), so
+one bad graph can't take the whole host down with it.
 """
 
 from __future__ import annotations
@@ -9,18 +13,62 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shlex
 import socket
 import subprocess
+import threading
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+try:
+    import resource
+except ImportError:  # not on Linux
+    resource = None
+
 log = logging.getLogger(__name__)
 
-TIMEOUT = 60
+_slots_lock = threading.Lock()
+_slots: dict[int, threading.BoundedSemaphore] = {}
 
 
 class RRDError(Exception):
     pass
+
+
+def _jobs(config: dict) -> threading.BoundedSemaphore:
+    n = max(int(config.get("rrdtool_jobs") or 4), 1)
+    with _slots_lock:
+        if n not in _slots:
+            _slots[n] = threading.BoundedSemaphore(n)
+        return _slots[n]
+
+
+def _limit_memory(pid: int, megabytes) -> None:
+    """Caps a child's address space, so a runaway rrdtool fails instead of
+    using all the host's memory. Set right after it starts: rrdtool only
+    allocates much once it reads the RRD files."""
+    if not megabytes or resource is None or not hasattr(resource, "prlimit"):
+        return
+    limit = int(megabytes) * 1024 * 1024
+    try:
+        resource.prlimit(pid, resource.RLIMIT_AS, (limit, limit))
+    except (OSError, ValueError) as e:
+        log.warning("CGP: couldn't limit rrdtool's memory: %s", e)
+
+
+def describe(args: list[str]) -> str:
+    """An rrdtool command for the logs: the subcommand, time range and files."""
+    files = sorted({a.split("=", 1)[1].rsplit(":", 2)[0].replace("\\:", ":")
+                    for a in args if a.startswith("DEF:") and "=" in a})
+    parts = [args[0]] if args else []
+    for flag in ("-s", "-e", "-m", "-w"):
+        if flag in args[:-1]:
+            parts.append(f"{flag} {args[args.index(flag) + 1]}")
+    if files:
+        parts.append(f"{len(files)} file(s): " + " ".join(shlex.quote(f) for f in files[:4])
+                     + (" …" if len(files) > 4 else ""))
+    return " ".join(parts)
 
 
 def _env(config: dict) -> dict:
@@ -34,13 +82,46 @@ def _env(config: dict) -> dict:
 
 def run(config: dict, args: list[str]) -> bytes:
     cmd = [config["rrdtool"], *args]
+    timeout = float(config.get("rrdtool_timeout") or 30)
+    slow = float(config.get("slow_seconds") or 5)
+    jobs = _jobs(config)
+    queued = time.monotonic()
+    # wait for a free slot rather than start yet another rrdtool
+    if not jobs.acquire(timeout=timeout):
+        log.warning("CGP: no free rrdtool slot after %.0fs, giving up on %s", timeout, describe(args))
+        raise RRDError("too many rrdtool processes running")
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT, env=_env(config))
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise RRDError(str(e)) from e
+        started = time.monotonic()
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_env(config))
+        except OSError as e:
+            raise RRDError(str(e)) from e
+        _limit_memory(proc.pid, config.get("rrdtool_memory"))
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            log.error("CGP: rrdtool killed after %.0fs: %s", timeout, describe(args))
+            raise RRDError(f"rrdtool took longer than {timeout:.0f}s") from None
+    finally:
+        jobs.release()
+    took = time.monotonic() - started
+    waited = started - queued
+    level = logging.WARNING if took + waited >= slow else logging.DEBUG
+    if log.isEnabledFor(level):
+        log.log(level, "CGP: rrdtool took %.2fs (waited %.2fs for a slot), exit %s, %d bytes: %s",
+                took, waited, proc.returncode, len(out), describe(args))
     if proc.returncode != 0:
-        raise RRDError(f"rrdtool exited {proc.returncode}: {proc.stderr.decode(errors='replace').strip()}")
-    return proc.stdout
+        message = err.decode(errors="replace").strip()
+        memory = config.get("rrdtool_memory")
+        if proc.returncode < 0:
+            # out of memory, rrdtool usually crashes rather than says so
+            message = f"killed by signal {-proc.returncode}, perhaps over rrdtool_memory ({memory} MB) {message}"
+        elif "alloc" in message.lower():
+            message += f" (rrdtool_memory is {memory} MB)"
+        raise RRDError(f"rrdtool exited {proc.returncode}: {message.strip()}")
+    return out
 
 
 def info(config: dict, path: str) -> dict[str, str] | None:
@@ -100,6 +181,10 @@ def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vna
             except (TypeError, ValueError):
                 value = math.nan
             result.columns[name].append(None if math.isnan(value) or math.isinf(value) else value)
+    # -m is only a hint to rrdtool; far more rows would mean a huge page
+    if len(result.timestamps) > 4 * maxrows:
+        log.warning("CGP: rrdtool xport gave %d rows (step %ds) where %d were asked for: %s",
+                    len(result.timestamps), step, maxrows, describe(args))
     return result
 
 

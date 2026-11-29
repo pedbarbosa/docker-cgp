@@ -1,0 +1,3 @@
+#!/bin/sh
+# Diagnostics for CGP: docker exec cgp cgp-diag --help
+cd /app && exec python -m cgp.diag "$@"
