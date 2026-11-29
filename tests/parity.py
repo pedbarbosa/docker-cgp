@@ -10,7 +10,7 @@ JSON instead of drawing them. Checks, for every host and plugin page:
 - the hosts, and each host's plugins in the same order;
 - the same graphs, in the same order, with the same parameters;
 - the same rrdtool arguments for every graph;
-- the same load and memory figures on the index page.
+- the same load and memory figures on the index page (the PHP CGP has no CPU figure).
 """
 
 import html
@@ -68,6 +68,8 @@ for host in php_hosts:
     block = php_index.split(f'host.php?h={host}"', 1)[1].split("</div></div></div>", 1)[0] + "</div>"
     php_fields = re.findall(r'<div class="field([^"]*)">([^<]+)</div>', block)
     py_block = py_index.split(f'href="/host/{host}"', 1)[1].split("</a>", 1)[0]
+    # the PHP CGP has no CPU figure
+    py_block = re.sub(r'<span class="metric cpu".*?<span class="bar">.*?</span></span>', "", py_block, flags=re.S)
     py_fields = re.findall(r'<span class="value ?([^"]*)">([^<]+)</span>', py_block)
     check(f"index figures for {host}",
           [(c.strip(), v) for c, v in php_fields], [(c.strip(), v) for c, v in py_fields])

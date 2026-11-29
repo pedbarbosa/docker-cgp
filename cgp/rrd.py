@@ -167,7 +167,8 @@ class Xport:
 MAX_ROWS_FACTOR = 4
 
 
-def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vnames: list[str]) -> Xport:
+def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vnames: list[str],
+          split_steps: bool = True) -> Xport:
     """Export vnames computed from defs, as columns of floats (None when unknown).
 
     When the RRD files have different steps (e.g. ping targets added with
@@ -175,8 +176,10 @@ def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vna
     of their steps: a year of 10s and 30s files comes back as 1.5 million
     rows whatever -m says. Then each step's files are exported on their own,
     resampled onto the coarsest one's rows, and the CDEFs are computed here.
+    split_steps=False skips that, and reading each file's step, for short
+    ranges where even the finest rows are few.
     """
-    groups = _groups_by_step(config, defs)
+    groups = _groups_by_step(config, defs) if split_steps else {}
     if len(groups) > 1:
         try:
             return _xport_mixed(config, start, end, maxrows, defs, vnames, groups)

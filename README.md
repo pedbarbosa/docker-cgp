@@ -48,8 +48,10 @@ Checked against CGP `dev` (5b72ff2). `tests/compare-with-php` runs the compariso
 |---|---|
 | Index: hosts with 1/5/15-minute load, warn/crit by CPU count (`showload`) | Same |
 | Memory used % (`showmem`) | Same, with a bar; on by default |
-| Last update, with jQuery timeago (`showtime`) | Same, without jQuery; on by default |
+| — | CPU used over the last minute, with a bar (`showcpu`) |
+| Last update, with jQuery timeago (`showtime`) | Same, without jQuery; on by default. Yellow after 5 minutes, red after 15 |
 | Host categories by list or regular expression (`cat`) | Same: regular expressions in Python syntax; `/…/` delimiters still accepted |
+| Other hosts under "uncategorized" | Grouped by their plugins (`cat_by_plugin`): "network devices" for hosts with `iwinfo` (OpenWrt), "servers" (`cat_other`) for the rest |
 | "No collectd hosts found" warning | Same |
 | Host overview of the `overview` plugins, and `overview_filter` | Same |
 | Plugin list: overview plugins first, then the rest | Same; a scrolling bar instead of the hamburger menu on phones |
@@ -113,6 +115,11 @@ t = "if_octets"
 [cat]
 Mailservers = 'mail\d+'
 Web = ["web1", "web2"]
+
+# hosts in no category above: the first category whose plugins they have,
+# otherwise cat_other
+[cat_by_plugin]
+"network devices" = ["iwinfo"]
 ```
 
 ```yaml

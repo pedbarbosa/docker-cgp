@@ -488,6 +488,11 @@
           }
         }
         t.title = new Date(+t.dataset.epoch * 1000).toLocaleString();
+        // keep the colour up to date when the page stays open
+        if (t.dataset.warn && t.dataset.crit) {
+          t.classList.toggle("crit", -diff > +t.dataset.crit);
+          t.classList.toggle("warn", -diff > +t.dataset.warn && -diff <= +t.dataset.crit);
+        }
       });
     }
     update();

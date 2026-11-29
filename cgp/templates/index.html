@@ -26,10 +26,18 @@
           <span class="bar"><span class="{{ h.mem.level }}" style="width: {{ h.mem.value }}%"></span></span>
         </span>
       {% endif %}
+      {% if config.showcpu and h.cpu %}
+        <span class="metric cpu" title="CPU used over the last minute">
+          <span class="label">CPU</span>
+          <span class="value {{ h.cpu.level }}">{{ h.cpu.value }}%</span>
+          <span class="bar"><span class="{{ h.cpu.level }}" style="width: {{ h.cpu.value }}%"></span></span>
+        </span>
+      {% endif %}
       {% if config.showtime and h.updated %}
         <span class="metric" title="Last update">
           <span class="label">Updated</span>
-          <time class="ago {{ h.updated.level }}" datetime="{{ h.updated.iso }}" data-epoch="{{ h.updated.epoch }}">{{ h.updated.age }} seconds ago</time>
+          <time class="ago {{ h.updated.level }}" datetime="{{ h.updated.iso }}" data-epoch="{{ h.updated.epoch }}"
+                data-warn="{{ updated_warn }}" data-crit="{{ updated_crit }}">{{ h.updated.age }} seconds ago</time>
         </span>
       {% endif %}
       </span>

@@ -10,7 +10,7 @@ import pytest
 
 from cgp import config as config_module
 from cgp import rrd
-from cgp.app import params_from
+from cgp.app import categorize, cpu_used, params_from
 from cgp.collectd import FILE_RE, Collectd, Plugins, TypesDB, php_cmp, php_sorted
 from cgp.graphs import (
     build_graph, crc32hex, default_title, faded_color, graph_title, parse_format, plain_decimal,
@@ -191,6 +191,42 @@ def test_request_parameters_are_validated():
     assert params_from({"h": "../etc", "p": "lo/ad", "s": "1d", "pi": "sda 1", "junk": "x"}) == \
         {"pi": "sda 1"}
     assert params_from({"h": "mc;rm", "t": ""}) == {}
+
+
+# --- index page ---
+
+def test_hosts_without_a_category_are_grouped_by_plugin(config):
+    plugins = {"web1": ["cpu", "load"], "web2": ["load"], "gw": ["cpu", "iwinfo"], "ap": ["iwinfo"], "db": ["df"]}
+    assert categorize(config, list(plugins), plugins.get) == [
+        ("servers", ["web1", "web2", "db"]), ("network devices", ["gw", "ap"])]
+    config["cat"] = {"Web": "^web"}
+    config["cat_by_plugin"] = {"wifi": "iwinfo"}
+    config["cat_other"] = ""
+    assert categorize(config, list(plugins), plugins.get) == [
+        ("Web", ["web1", "web2"]), ("uncategorized", ["db"]), ("wifi", ["gw", "ap"])]
+
+
+def test_toml_replaces_the_plugin_categories(tmp_path):
+    toml = tmp_path / "config.toml"
+    toml.write_text('[cat_by_plugin]\nrouters = ["conntrack"]\n')
+    assert config_module.load({"CGP_CONFIG": str(toml)})["cat_by_plugin"] == {"routers": ["conntrack"]}
+
+
+def test_cpu_used_skips_rows_still_unknown():
+    # two CPUs' user and idle, 10s rows; the last row isn't written yet and
+    # "steal" is never known
+    x = rrd.Xport(start=0, end=90, step=10, timestamps=list(range(10, 100, 10)), columns={
+        "u0": [50, 50, 50, 50, 10, 10, 30, 30, None],
+        "i0": [50, 50, 50, 50, 90, 90, 70, 70, None],
+        "u1": [0, 0, 0, 0, 20, 20, 20, 20, 20],
+        "i1": [100, 100, 100, 100, 80, 80, 80, 80, None],
+        "steal": [None] * 9,
+    })
+    # the minute ending at 80: rows 30 to 80
+    used = (50 + 50 + 10 + 10 + 30 + 30) + (0 + 0 + 20 + 20 + 20 + 20)
+    assert cpu_used(x, ["i0", "i1"]) == pytest.approx(100 * used / 1200)
+    assert cpu_used(x, []) is None
+    assert cpu_used(rrd.Xport(0, 10, 10, [10], {"u0": [None], "i0": [None]}), ["i0"]) is None
 
 
 # --- rrdtool limits and logging ---

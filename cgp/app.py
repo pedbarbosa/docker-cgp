@@ -16,7 +16,7 @@ from . import config as config_module
 from . import rrd
 from .collectd import Collectd, Plugins, TypesDB
 from .config import DATA_DIR, PACKAGE_DIR
-from .graphs import build_graph, graph_title, image_args
+from .graphs import build_graph, graph_title, image_args, rrd_escape
 
 log = logging.getLogger("cgp")
 
@@ -40,6 +40,62 @@ PARAM_RULES = {
     "w": ("width", None),
 }
 GRAPH_KEYS = ("p", "c", "pi", "t", "ti")
+
+# The index page's "Updated" turns yellow, then red, after this many seconds.
+# collectd often holds data back a minute or two before writing it.
+UPDATED_WARN = 300
+UPDATED_CRIT = 900
+
+
+def usage_level(percent: float) -> str:
+    return "crit" if percent > 90 else "warn" if percent > 70 else ""
+
+
+def categorize(config: dict, hosts: list[str], plugins_of) -> list[tuple[str, list[str]]]:
+    """The index page's sections: the `cat` categories, then the other hosts
+    grouped by their plugins (`cat_by_plugin`, or `cat_other` for the rest)."""
+    out, shown = [], set()
+    for name, members in (config.get("cat") or {}).items():
+        if isinstance(members, str):
+            m = re.fullmatch(r"/(.*)/([a-z]*)", members, re.S)
+            pattern = re.compile(m.group(1), re.I if m and "i" in m.group(2) else 0) if m else re.compile(members)
+            members = [h for h in hosts if pattern.search(h)]
+        members = [str(h) for h in members]
+        out.append((str(name), members))
+        shown.update(members)
+    by_plugin: dict[str, list[str]] = {str(name): [] for name in config.get("cat_by_plugin") or {}}
+    wanted = {str(name): {plugins} if isinstance(plugins, str) else set(plugins)
+              for name, plugins in (config.get("cat_by_plugin") or {}).items()}
+    other = []
+    for host in hosts:
+        if host in shown:
+            continue
+        have = set(plugins_of(host)) if wanted else set()
+        name = next((n for n, p in wanted.items() if have & p), None)
+        (by_plugin[name] if name else other).append(host)
+    if other:
+        out.append((config.get("cat_other") or "uncategorized", other))
+    out += [(name, members) for name, members in by_plugin.items() if members]
+    return out
+
+
+def cpu_used(x: rrd.Xport, idle: list[str], window: int = 60) -> float | None:
+    """Percent of CPU time that wasn't idle, over the last `window` seconds of
+    rows with every file's value (the newest ones are often still unknown)."""
+    names = [n for n, column in x.columns.items() if any(v is not None for v in column)]
+    idle = [n for n in idle if n in names]
+    if not idle:
+        return None
+    complete = [i for i in range(len(x.timestamps)) if all(x.columns[n][i] is not None for n in names)]
+    if not complete:
+        return None
+    last = x.timestamps[complete[-1]]
+    rows = [i for i in complete if x.timestamps[i] > last - window]
+    total = sum(x.columns[n][i] for n in names for i in rows)
+    if total <= 0:
+        return None
+    idle_total = sum(x.columns[n][i] for n in idle for i in rows)
+    return min(max(100 * (1 - idle_total / total), 0.0), 100.0)
 
 
 def rss_mb() -> int | None:
@@ -177,36 +233,53 @@ def create_app(config: dict | None = None) -> Flask:
                 total = sum(x for x in v.values() if x is not None)
                 if None not in v.values() and total > 0:
                     percent = v["used"] * 100 / total
-                    summary["mem"] = {"value": int(percent),
-                                      "level": "crit" if percent > 90 else "warn" if percent > 70 else ""}
+                    summary["mem"] = {"value": int(percent), "level": usage_level(percent)}
+        if config["showcpu"]:
+            used = host_cpu(host, hostdir)
+            if used is not None:
+                summary["cpu"] = {"value": int(used), "level": usage_level(used)}
         if config["showtime"] and load_info and "last_update" in load_info:
             last = int(float(load_info["last_update"]))
             age = int(time.time()) - last
             summary["updated"] = {"epoch": last, "age": age,
-                                  "level": "crit" if age > 300 else "warn" if age > 60 else "",
+                                  "level": "crit" if age > UPDATED_CRIT else "warn" if age > UPDATED_WARN else "",
                                   "iso": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(last))}
         return summary
 
-    def categories(hosts: list[str]) -> list[tuple[str, list[str]]]:
-        out, shown = [], []
-        for name, members in (config.get("cat") or {}).items():
-            if isinstance(members, str):
-                m = re.fullmatch(r"/(.*)/([a-z]*)", members, re.S)
-                pattern = re.compile(m.group(1), re.I if m and "i" in m.group(2) else 0) if m else re.compile(members)
-                members = [h for h in hosts if pattern.search(h)]
-            members = [str(h) for h in members]
-            out.append((str(name), members))
-            shown += members
-        rest = [h for h in hosts if h not in shown]
-        if rest:
-            out.append(("uncategorized", rest))
-        return out
+    def host_cpu(host: str, hostdir: str) -> float | None:
+        """CPU used over the last minute, from the cpu plugin's files: cpu-*
+        (jiffies) or, with ValuesPercentage, percent-*, by state."""
+        files: dict[str, dict[str, str]] = {"cpu": {}, "percent": {}}
+        for e in collectd.plugindata(host, "cpu"):
+            if e["t"] in files and e["ti"] and not e["c"]:
+                rel = os.path.join("cpu" + (f"-{e['pi']}" if e["pi"] else ""), f"{e['t']}-{e['ti']}.rrd")
+                files[e["t"]][rel] = e["ti"]
+        states = files["percent"] or files["cpu"]
+        if not states:
+            return None
+        rrd.flush(config, [f"{host}/{rel[:-4]}" for rel in states])
+        defs, idle = [], []
+        for i, (rel, state) in enumerate(states.items()):
+            defs.append(f"DEF:c{i}={rrd_escape(os.path.join(hostdir, rel))}:value:AVERAGE")
+            if state == "idle":
+                idle.append(f"c{i}")
+        try:
+            # a short range: few rows even at the finest step, so no need
+            # to read every file's step first
+            x = rrd.xport(config, "e-900", "now", 900, defs, [f"c{i}" for i in range(len(defs))],
+                          split_steps=False)
+        except rrd.RRDError as e:
+            log.warning("CGP: no CPU figure for %s: %s", host, e)
+            return None
+        return cpu_used(x, idle)
 
     @app.route("/")
     def index():
         hosts = collectd.hosts()
-        groups = [(name, [host_summary(h) for h in members]) for name, members in categories(hosts)]
-        return render_template("index.html", groups=groups, no_hosts=not hosts, crumbs=[])
+        groups = [(name, [host_summary(h) for h in members])
+                  for name, members in categorize(config, hosts, collectd.plugins)]
+        return render_template("index.html", groups=groups, no_hosts=not hosts, crumbs=[],
+                               updated_warn=UPDATED_WARN, updated_crit=UPDATED_CRIT)
 
     # --- host pages ---
 

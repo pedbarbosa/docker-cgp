@@ -39,6 +39,11 @@ DEFAULTS: dict[str, Any] = {
     # host categories on the index page: a list of hosts, or a regular
     # expression (Python syntax) matched against host names
     "cat": {},
+    # hosts in no category above are grouped by the plugins they have: the
+    # first category with a plugin the host has (iwinfo is OpenWrt's
+    # wireless plugin), otherwise cat_other
+    "cat_by_plugin": {"network devices": ["iwinfo"]},
+    "cat_other": "servers",
     # plugins shown on a host's overview page, in this order
     "overview": ["load", "cpu", "memory", "swap"],
     # limit a plugin's graphs on the overview page, e.g.
@@ -56,9 +61,10 @@ DEFAULTS: dict[str, Any] = {
         "quarter": 86400 * 31 * 3,
         "year": 86400 * 365,
     },
-    # load averages, used memory and last update on the index page
+    # load averages, used memory, CPU used and last update on the index page
     "showload": True,
     "showmem": True,
+    "showcpu": True,
     "showtime": True,
     # network graphs in "bits" or "bytes"
     "network_datasize": "bytes",
@@ -110,7 +116,7 @@ def _from_env(name: str, default: Any, value: str) -> Any:
 
 def _merge(base: dict, override: dict) -> dict:
     for key, value in override.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict) and key not in ("term", "cat"):
+        if isinstance(value, dict) and isinstance(base.get(key), dict) and key not in ("term", "cat", "cat_by_plugin"):
             _merge(base[key], value)
         else:
             base[key] = value
