@@ -370,3 +370,24 @@ def test_footer_revision_from_environment_or_file(monkeypatch, tmp_path):
     assert web._revision() == "0123456789abcdef0123456789abcdef01234567"
     monkeypatch.setenv("CGP_REVISION", "abc1234")
     assert web._revision() == "abc1234"
+
+
+def test_graphs_of_several_files_end_where_every_file_has_data(context, monkeypatch):
+    import os
+    import time as time_module
+    touch(context.settings.datadir, *[f"mc/cpu-0/cpu-{s}.rrd" for s in CPU_STATES], "mc/load/load.rrd")
+    now = int(time_module.time())
+    cpu = context.settings.datadir / "mc" / "cpu-0"
+    os.utime(cpu / "cpu-idle.rrd", (now - 90, now - 90))   # still in collectd's cache
+    os.utime(cpu / "cpu-wait.rrd", (now - 3600, now - 3600))  # stopped: ignored
+    monkeypatch.setattr("cgp.rrd.file_step", lambda settings, path: 10)
+    graph = build(context, GraphId("mc", "cpu", "cpu", plugin_instance="0"))
+    assert graph.data_end == now - 90 - 10
+    args = graph.rrd_args()
+    assert args[args.index("-e") + 1] == str(now - 100) and args[args.index("-s") + 1] == "e-86400"
+    assert graph._clamp_end("e-86400", "now") == str(now - 100)
+    assert graph._clamp_end("1000", str(now)) == str(now - 100)
+    # a zoomed range wholly after it is left alone, rather than emptied
+    assert graph._clamp_end(str(now - 50), str(now)) == str(now)
+    # one file: nothing to wait for
+    assert build(context, GraphId("mc", "load", "load")).data_end is None

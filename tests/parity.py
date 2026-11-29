@@ -15,7 +15,7 @@ this checks what it draws rather than how:
 - the same load and memory figures on the index page;
 - for every graph, the same rrdtool options (title, axis label, size, time
   range) and the same lines and areas, with their colours and legends.
-  Variable names and legend padding may differ.
+  Variable names, legend padding and the Python CGP's end time (-e) may differ.
 """
 
 import html
@@ -82,7 +82,12 @@ def drawing(args):
     for a in args[first:]:
         if m := re.match(r"(LINE\d?|AREA):[^#]+#(\w{6})(?::(.*?))?(?::dashes)?$", a):
             elements.append((m[1], m[2].lower(), (m[3] or "").replace("\\:", ":").rstrip()))
-    return args[:first], elements
+    opts = args[:first]
+    # the Python CGP ends graphs of several files where all have data
+    if "-e" in opts:
+        i = opts.index("-e")
+        opts = opts[:i] + opts[i + 2:]
+    return opts, elements
 
 
 def same_colour(a, b):

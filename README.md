@@ -42,6 +42,7 @@ It is a drop-in replacement for the PHP image: it listens on port 80, reads `/va
 - **Light and dark themes** that follow the system, with a toggle in the top bar.
 - **Live mode**: graphs reload every minute, except zoomed ones. On the index page, the whole page reloads.
 - **Filter box** on host pages, e.g. `temperature` on the SMART page.
+- **No dip at the right edge**: a graph of several files, such as stacked CPU states, ends where every file has data. collectd's write cache (`CacheTimeout`) writes each file on its own schedule, so for a minute or two some lines are still unknown, and a stacked graph would drop there.
 - **Empty graphs hidden**: graphs without data for the time range are hidden, unless one is the page's only graph. The **Empty** toggle in the top bar shows them.
 - **Lazy loading**: graphs load as they scroll into view, so long pages (SMART, disks) open quickly.
 - **Responsive layout**: on phones, the plugin list becomes a scrolling bar and graphs take the full width.

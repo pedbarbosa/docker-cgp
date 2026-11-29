@@ -12,8 +12,10 @@ for averages), and end with the line's number, e.g. avg_0, max_days_2.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, ClassVar
 
 from .. import rrd
@@ -23,6 +25,9 @@ from . import colors, stats
 from .format import number, parse_format, y_limits
 
 StatFn = Callable[[stats.Column, int], float | None]
+# Files not written for this long are left out of a graph's end: they've
+# stopped, e.g. a disk that's gone, rather than waiting in collectd's cache
+STALE_SECONDS = 600
 CF_NAMES = {"MIN": "min", "AVERAGE": "avg", "MAX": "max"}
 
 
@@ -161,7 +166,33 @@ class Graph:
         opts += ["-w", str(self.width), "-h", str(self.height), "-t", self.title]
         if self.vertical:
             opts += ["-v", self.vertical]
+        if self.data_end is not None:
+            opts += ["-e", str(self.data_end)]
+        # relative to the end
         return [*opts, "-s", f"e-{self.seconds}"]
+
+    @cached_property
+    def data_end(self) -> int | None:
+        """Where a graph of several files should end: when the one written
+        longest ago was last written, less a step. collectd's write cache
+        writes each file on its own schedule, so for a minute or two some
+        files are ahead of others, and a stacked graph would dip at its right
+        edge where a line is still unknown. None for a single file."""
+        if len(self.files) < 2:
+            return None
+        now = time.time()
+        written = []
+        for f in self.files:
+            try:
+                mtime = f.path.stat().st_mtime
+            except OSError:
+                continue
+            if now - mtime <= STALE_SECONDS:
+                written.append(mtime)
+        if not written:
+            return None
+        step = max(filter(None, (rrd.file_step(self.settings, str(f.path)) for f in self.files)), default=0)
+        return int(min(written)) - step
 
     def defs(self, line: Line, cfs: tuple[str, ...] = ("MIN", "AVERAGE", "MAX")) -> list[str]:
         """DEFs of the line's file, scaled with CDEFs when the graph is."""
@@ -214,11 +245,23 @@ class Graph:
     def number_format(self) -> dict[str, Any]:
         return dict(parse_format(self.spec.legend_format, self.spec.base))
 
+    def _clamp_end(self, start: str, end: str) -> str:
+        """end, or data_end when that's earlier, unless a zoomed range would
+        end up empty."""
+        if self.data_end is None:
+            return end
+        if end == "now":
+            return str(self.data_end)
+        if end.isdigit() and int(end) > self.data_end and not (start.isdigit() and int(start) >= self.data_end):
+            return str(self.data_end)
+        return end
+
     def chart(self, start: str, end: str, maxrows: int) -> dict[str, Any]:
         """The chart's data from start to end (rrdtool times), about maxrows rows."""
         series = self.series()
         definitions = [d for d in self.definitions() if d.startswith(("DEF:", "CDEF:"))]
         vnames = list(dict.fromkeys(v for s in series for v in s.vnames()))
+        end = self._clamp_end(start, end)
         data = rrd.xport(self.settings, start, end, maxrows, definitions, vnames)
         return {
             "kind": self.kind,
