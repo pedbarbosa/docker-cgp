@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Image tests, run by docker-image-refresh after building a new image and
-# before tagging it 'latest'. Usage: ./test <image>
+# Image tests, run by ./rebuild and the 'Publish PHP image' workflow before
+# publishing an image. Usage: ./test <image>
 
 # The check functions are called indirectly, through 'check'
 # shellcheck disable=SC2329

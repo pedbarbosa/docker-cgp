@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
+# Builds the PHP CGP image locally and runs './test' on it:
+#
+#   ./rebuild         'pedbarbosa/cgp:php', from CGP's default branch
+#   ./rebuild dev     'pedbarbosa/cgp:php-dev', from a CGP branch
+#
+# It doesn't publish. The 'Publish PHP image' workflow on 'main' does: 'main'
+# holds the Python CGP, published as 'latest' with docker-image-refresh, which
+# this branch mustn't use.
 set -euo pipefail
 
-REFRESH=/usr/local/bin/docker-image-refresh
-GIST_URL=https://gist.githubusercontent.com/pedbarbosa/5a6ea23c8bcaf90f063eb0a082277d79/raw/docker-image-refresh.sh
-
-if [ ! -x "$REFRESH" ]; then
-    cat >&2 <<EOF
-ERROR: '$REFRESH' not found!
-
-Install it from its gist as root, then run this script again:
-
-    sudo curl -fsSL $GIST_URL -o $REFRESH
-    sudo chmod 755 $REFRESH
-
-Run the same commands to update it.
-EOF
-    exit 1
-fi
-
-# docker-image-refresh builds the 'docker-*' directory it's run from
 cd "$(dirname "$0")"
-exec "$REFRESH"
+CGP_BRANCH=${1:-}
+IMAGE=pedbarbosa/cgp:php${CGP_BRANCH:+-dev}
+
+docker build --platform linux/amd64 --pull \
+    --build-arg CGP_BRANCH="$CGP_BRANCH" \
+    --tag "$IMAGE" .
+./test "$IMAGE"
+echo "Built and tested '$IMAGE'. The 'Publish PHP image' workflow on 'main' publishes it."

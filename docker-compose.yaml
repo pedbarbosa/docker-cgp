@@ -1,7 +1,7 @@
 version: "3"
 services:
   cgp:
-    image: pedbarbosa/docker-cgp
+    image: pedbarbosa/cgp:php
     container_name: cgp
     volumes:
       - /etc/localtime:/etc/localtime:ro
