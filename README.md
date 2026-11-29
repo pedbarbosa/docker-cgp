@@ -42,7 +42,7 @@ It is a drop-in replacement for the PHP image: it listens on port 80, reads `/va
 
 ### Feature comparison with the PHP CGP
 
-Checked against CGP `dev` (5b72ff2). `tests/compare-with-php` runs the comparison: same data in both, same hosts, plugins and graphs on every page in the same order, and **identical rrdtool arguments** for every graph.
+Checked against CGP `dev` (5b72ff2). The Python CGP is written in its own way rather than ported line by line, so `tests/compare-with-php` compares what both draw from the same data: the same plugin JSON files and `types.db`, the same hosts, plugins and graphs on every page, and in every graph the same rrdtool options and the same lines and areas, with their colours and legends. Only the names of rrdtool variables and the legend's padding differ.
 
 | PHP CGP | Python CGP |
 |---|---|
@@ -55,10 +55,11 @@ Checked against CGP `dev` (5b72ff2). `tests/compare-with-php` runs the compariso
 | "No collectd hosts found" warning | Same |
 | Host overview of the `overview` plugins, and `overview_filter` | Same |
 | Plugin list: overview plugins first, then the rest | Same; a scrolling bar instead of the hamburger menu on phones |
+| Graphs sorted with PHP's comparison of numeric strings | Sorted with numbers in names compared by value (`cpu-2` before `cpu-10`), the same on collectd's usual names |
 | Time ranges (`term`), kept when switching plugins | Same, as a segmented control |
 | Default time range per plugin (`time_range`) | Same |
 | Detail page with a large graph | Same, plus zoom, pan and a shareable range |
-| Graph types `default`, `stacked`, `io`, `uptime`, `none` | Same rrdtool arguments; in the browser: lines, stacked areas, mirrored I/O, and uptime with max/avg lines |
+| Graph types `default`, `stacked`, `io`, `uptime`, `none` | Same graphs; in the browser: lines, stacked areas, mirrored I/O, and uptime with max/avg lines |
 | Plugin JSON: titles, legends, colours, `rrdtool_opts`, `scale`, `base`, `datasize`, `legend_format`, `vertical` | Same files, same results |
 | `merge_instances`, `data_sources`, `plugin/local/` overrides | Same, plus a mountable `/etc/cgp/plugin/` |
 | `percentile`, `negative_io`, `graph_minmax`, `graph_smooth`, `network_datasize`, `rrdtool_opts` | Same |
@@ -152,6 +153,18 @@ Settings that aren't in the PHP CGP, to keep one graph from taking the host down
 - `./test <image>` starts the image and checks it lists and graphs collectd data.
 - `python -m pytest` runs the unit tests (`pip install -r requirements.txt pytest` first).
 - `tests/compare-with-php <python image> [php image]` makes two days of collectd data (`tests/make_rrd_tree.py`) in both images and compares every page and graph (`tests/parity.py`).
+
+The code, in `cgp/`:
+
+| Module | What it does |
+|---|---|
+| `settings.py` | The `Settings` dataclass: defaults, `config.toml` and `CGP_*` variables |
+| `collectd/` | collectd's data: the RRD tree (`DataDir`, `GraphId` naming a graph), plugin JSON (`GraphSpec`), `types.db` |
+| `graphs/` | `build()` makes a graph for a `GraphId`; a module per kind (`default`, `stacked`, `io`, `uptime`) gives both its rrdtool arguments and its chart series |
+| `rrd/` | Running rrdtool with its limits, `rrdtool info` and `xport`, combining files with different steps, flushing collectd |
+| `web/` | The Flask app: page and graph blueprints, request parameters, the index page's host cards |
+| `diag.py` | `cgp-diag` |
+| `static/js/` | The browser side, as ES modules: `chart.js` draws with uPlot; the others are live mode, theme, filter and times |
 
 The [Publish python image](.github/workflows/publish-python.yml) workflow runs on every push to `python` (except README and compose changes):
 1. Runs the unit tests.
