@@ -215,3 +215,34 @@ def test_rrdtool_failures_raise(config):
     config["rrdtool"] = "/no/such/rrdtool"
     with pytest.raises(rrd.RRDError):
         rrd.run(config, ["info", "x.rrd"])
+
+
+# --- RRD files with different steps ---
+
+def test_definitions_are_parsed_with_escaped_colons():
+    assert rrd.parse_def(r"DEF:avg_1=/rrd/r/ping/ping-2606\:4700\:\:1111.rrd:value:AVERAGE") == \
+        ("avg_1", "/rrd/r/ping/ping-2606:4700::1111.rrd", "value", "AVERAGE")
+
+
+def test_rpn_follows_rrdtool_for_unknown_values():
+    cols = {"a": [1.0, None, 2.0, None], "b": [3.0, 4.0, None, None]}
+    assert rrd.compile_rpn("a,b,ADDNAN")(cols, 4) == [4.0, 4.0, 2.0, None]
+    assert rrd.compile_rpn("a,b,+")(cols, 4) == [4.0, None, None, None]
+    assert rrd.compile_rpn("a,-8,*")(cols, 4) == [-8.0, None, -16.0, None]
+    assert rrd.compile_rpn("a,86400,/")(cols, 1) == [1 / 86400]
+    # the I/O graphs' overlap: the smaller of two values
+    assert rrd.compile_rpn("a,b,LT,a,b,IF")(cols, 2) == [1.0, 4.0]
+    # anything else makes xport fall back to rrdtool's own export
+    with pytest.raises(rrd._Unsupported):
+        rrd.compile_rpn("a,b,TREND")(cols, 1)
+    with pytest.raises(rrd._Unsupported):
+        rrd.compile_rpn("a,{b}")
+
+
+def test_finer_rows_are_consolidated_into_coarser_ones():
+    x = rrd.Xport(start=0, end=60, step=10, timestamps=[10, 20, 30, 40, 50, 60],
+                  columns={"min_a": [5, 3, 4, 9, None, 8], "max_a": [5, 3, 4, 9, None, 8],
+                           "avg_a": [1, 2, 3, None, None, None]})
+    out = rrd.resample(x, [30, 60], 30, {"min_a": "MIN", "max_a": "MAX", "avg_a": "AVERAGE"})
+    assert out.timestamps == [30, 60] and out.step == 30
+    assert out.columns == {"min_a": [3, 8], "max_a": [5, 9], "avg_a": [2.0, None]}
