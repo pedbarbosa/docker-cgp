@@ -359,3 +359,14 @@ def test_finer_rows_are_consolidated_into_coarser_ones():
     out = rrd.resample(x, [30, 60], 30, {"min_a": "MIN", "max_a": "MAX", "avg_a": "AVERAGE"})
     assert out.timestamps == [30, 60] and out.step == 30
     assert out.columns == {"min_a": [3, 8], "max_a": [5, 9], "avg_a": [2.0, None]}
+
+
+def test_footer_revision_from_environment_or_file(monkeypatch, tmp_path):
+    from cgp import web
+    monkeypatch.setattr(web, "PACKAGE_DIR", tmp_path)
+    monkeypatch.delenv("CGP_REVISION", raising=False)
+    assert web._revision() == "dev"
+    (tmp_path / "REVISION").write_text("0123456789abcdef0123456789abcdef01234567\n")
+    assert web._revision() == "0123456789abcdef0123456789abcdef01234567"
+    monkeypatch.setenv("CGP_REVISION", "abc1234")
+    assert web._revision() == "abc1234"

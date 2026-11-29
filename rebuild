@@ -1,20 +1,51 @@
 #!/usr/bin/env bash
-# Builds and tests the Python image locally as 'pedbarbosa/cgp:python'.
+# Builds, tests and publishes the image as 'pedbarbosa/cgp:latest', and a
+# dated tag, with docker-image-refresh, as the 'Publish image' workflow does.
 #
-# On this branch the image is published by the 'Publish python image'
-# workflow on every push, not from here: docker-image-refresh would tag
-# the Python image 'latest'. With --compare, also compares it with the PHP
-# CGP (pedbarbosa/cgp:dev).
+#   ./rebuild                       build, test and publish
+#   ./rebuild --local [--compare]   only build and test it locally, and
+#                                   compare it with the PHP CGP (php-dev)
 set -euo pipefail
 
-cd "$(dirname "$0")"
-IMAGE=pedbarbosa/cgp:python
+REFRESH=/usr/local/bin/docker-image-refresh
+GIST_URL=https://gist.githubusercontent.com/pedbarbosa/5a6ea23c8bcaf90f063eb0a082277d79/raw/docker-image-refresh.sh
 
-docker build --platform linux/amd64 --pull \
-    --build-arg REVISION="$(git rev-parse HEAD)" \
-    --tag "$IMAGE" .
-./test "$IMAGE"
-if [ "${1:-}" = --compare ]; then
-    tests/compare-with-php "$IMAGE"
+cd "$(dirname "$0")"
+
+# The commit for the page footer: docker-image-refresh can't pass build
+# arguments, so it goes in a file the image copies with the package
+write_revision() {
+    git rev-parse HEAD >cgp/REVISION
+}
+
+if [ "${1:-}" = --local ]; then
+    IMAGE=pedbarbosa/cgp:local
+    write_revision
+    docker build --platform linux/amd64 --pull --tag "$IMAGE" .
+    ./test "$IMAGE"
+    if [ "${2:-}" = --compare ]; then
+        tests/compare-with-php "$IMAGE"
+    fi
+    echo "Built and tested '$IMAGE'. './rebuild' without --local publishes it."
+    exit
 fi
-echo "Built and tested '$IMAGE'. Push to the 'python' branch to publish it."
+
+if [ ! -x "$REFRESH" ]; then
+    cat >&2 <<EOF2
+ERROR: '$REFRESH' not found!
+
+Install it from its gist as root, then run this script again:
+
+    sudo curl -fsSL $GIST_URL -o $REFRESH
+    sudo chmod 755 $REFRESH
+
+Run the same commands to update it.
+EOF2
+    exit 1
+fi
+
+# docker-image-refresh pulls first: do it now, so the revision is the one built
+git pull --ff-only
+write_revision
+# it builds the 'docker-*' directory it's run from
+exec "$REFRESH"

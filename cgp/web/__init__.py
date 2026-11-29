@@ -30,6 +30,17 @@ def rss_mb() -> int | None:
         return None
 
 
+def _revision() -> str:
+    """The docker-cgp commit for the page footer: CGP_REVISION, or the
+    cgp/REVISION file ./rebuild writes before building the image."""
+    if revision := os.environ.get("CGP_REVISION", "").strip():
+        return revision
+    try:
+        return (PACKAGE_DIR / "REVISION").read_text().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
 def create_app(settings: Settings | None = None) -> Flask:
     from .images import images
     from .pages import pages
@@ -40,7 +51,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(pages)
     app.register_blueprint(images)
 
-    revision = (os.environ.get("CGP_REVISION") or "dev").strip()
+    revision = _revision()
 
     @app.context_processor
     def template_globals():

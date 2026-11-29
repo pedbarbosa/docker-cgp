@@ -3,7 +3,7 @@
 # data: the same plugin definitions, hosts, plugins and graphs on every page,
 # and the same lines and colours in every graph. See tests/parity.py.
 #
-# Usage: tests/compare-with-php <python image> [php image, default pedbarbosa/cgp:dev]
+# Usage: tests/compare-with-php <python image> [php image, default pedbarbosa/cgp:php-dev]
 
 set -euo pipefail
 
@@ -12,7 +12,7 @@ if [ $# -lt 1 ]; then
     exit 2
 fi
 PY_IMAGE=$1
-PHP_IMAGE=${2:-pedbarbosa/cgp:dev}
+PHP_IMAGE=${2:-pedbarbosa/cgp:php-dev}
 PY="cgp-compare-py-$$"
 PHP="cgp-compare-php-$$"
 cd "$(dirname "$0")/.."

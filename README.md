@@ -1,8 +1,10 @@
-# cgp (Python)
+# cgp
 
 ## CollectD Graph Panel (CGP), rewritten in Python
 
-This `python` branch holds a Python rewrite of [CGP](https://github.com/pedbarbosa/CGP), the web front-end for the RRD files [collectd](https://collectd.org/) writes. It was ported from CGP's `dev` branch and is published to Docker Hub as [`pedbarbosa/cgp:python`](https://hub.docker.com/r/pedbarbosa/cgp/tags). The PHP image stays on `main` as `pedbarbosa/cgp:latest` and `:dev`.
+A Python rewrite of [CGP](https://github.com/pedbarbosa/CGP), the web front-end for the RRD files [collectd](https://collectd.org/) writes, published to Docker Hub as [`pedbarbosa/cgp:latest`](https://hub.docker.com/r/pedbarbosa/cgp/tags), with a dated tag for each build.
+
+The PHP CGP, which this replaces, is on the [`php`](https://github.com/pedbarbosa/docker-cgp/tree/php) branch and published as `pedbarbosa/cgp:php`, and as `pedbarbosa/cgp:php-dev` from a CGP branch.
 
 It reads the same files and plugin definitions and draws the same graphs as the PHP CGP. Graphs are interactive and drawn in the browser, and rrdtool PNG and SVG images are still available for every graph.
 
@@ -11,7 +13,7 @@ It reads the same files and plugin definitions and draws the same graphs as the 
 ```yaml
 services:
   cgp:
-    image: pedbarbosa/cgp:python
+    image: pedbarbosa/cgp
     container_name: cgp
     volumes:
       - /var/lib/collectd/rrd:/var/lib/collectd/rrd:ro
@@ -156,7 +158,8 @@ Settings that aren't in the PHP CGP, to keep one graph from taking the host down
 
 ### Building and testing
 
-- `./rebuild` builds `pedbarbosa/cgp:python` locally and runs `./test` on it; `./rebuild --compare` also compares it with the PHP CGP. It doesn't publish: unlike `main`'s `rebuild`, it doesn't use docker-image-refresh, which would tag the image `latest`.
+- `./rebuild` builds, tests and publishes the image with [docker-image-refresh](https://gist.github.com/pedbarbosa/5a6ea23c8bcaf90f063eb0a082277d79), which runs `./test <image>` before tagging it `latest` and a dated tag, and prunes old dated tags. It first writes the commit to `cgp/REVISION`, for the page footer.
+- `./rebuild --local` only builds `pedbarbosa/cgp:local` and runs `./test` on it; `./rebuild --local --compare` also compares it with the PHP CGP.
 - `./test <image>` starts the image and checks it lists and graphs collectd data.
 - `python -m pytest` runs the unit tests (`pip install -r requirements.txt pytest` first).
 - `tests/compare-with-php <python image> [php image]` makes two days of collectd data (`tests/make_rrd_tree.py`) in both images and compares every page and graph (`tests/parity.py`).
@@ -173,12 +176,15 @@ The code, in `cgp/`:
 | `diag.py` | `cgp-diag` |
 | `static/js/` | The browser side, as ES modules: `chart.js` draws with uPlot; the others are live mode, theme, filter and times |
 
-The [Publish python image](.github/workflows/publish-python.yml) workflow runs on every push to `python` (except README and compose changes):
-1. Runs the unit tests.
-2. Builds the image, runs `./test`, and pushes `pedbarbosa/cgp:python`.
-3. Compares the image with `pedbarbosa/cgp:dev`. A CGP change that isn't ported yet fails the run without holding up the image.
+Two workflows publish the images:
 
-Failures go to Slack, as on `main`. The workflow uses the `DOCKERHUB_TOKEN` and `SLACK_WEBHOOK_URL` repository secrets.
+- [Publish image](.github/workflows/publish.yml), on every push to `main`, daily, and by hand (`force` publishes regardless):
+  1. Runs the unit tests.
+  2. Publishes `latest` with `./rebuild` when the published image is out of date: new commits (other than docs, CI, tests and the compose example), a new `python` base image, or Debian package updates.
+  3. Compares the new image with `pedbarbosa/cgp:php-dev`. A CGP change that isn't ported yet fails the run without holding up the image.
+- [Publish PHP image](.github/workflows/publish-php.yml) builds the `php` branch: `php` daily when it's out of date (including new CGP commits), and `php-dev` from a CGP branch when run by hand. It's here because GitHub only runs scheduled workflows from the default branch.
+
+Failures go to Slack. The workflows use the `DOCKERHUB_TOKEN` secret, a Docker Hub access token with Read, Write and Delete access so old tags can be pruned, and the `SLACK_WEBHOOK_URL` secret.
 
 `requirements.txt` is compiled from `pyproject.toml` with `pip-compile --strip-extras`.
 

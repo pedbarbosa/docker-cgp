@@ -3,15 +3,11 @@
 FROM python:3.14-slim
 LABEL org.opencontainers.image.authors="Pedro Barbosa, https://github.com/pedbarbosa"
 
-# The docker-cgp commit it's built from, shown in the page footer
-ARG REVISION=dev
-
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PORT=80 \
-    CGP_REVISION=${REVISION}
+    PORT=80
 
 # For the build only, so apt doesn't try to prompt
 ARG DEBIAN_FRONTEND=noninteractive
@@ -33,6 +29,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY LICENSE ./
+# with cgp/REVISION, the docker-cgp commit for the page footer, when
+# ./rebuild wrote it
 COPY cgp ./cgp
 COPY src/entrypoint.sh /entrypoint.sh
 COPY src/cgp-diag src/cgp-serve /usr/local/bin/
