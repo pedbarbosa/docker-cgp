@@ -5,7 +5,7 @@ import logging
 import os
 import signal
 
-from .app import create_app
+from .web import create_app
 
 # rrdtool and request errors go to gunicorn's error log, i.e. docker logs.
 # CGP_LOG_LEVEL=DEBUG also logs every rrdtool run with its time and size.

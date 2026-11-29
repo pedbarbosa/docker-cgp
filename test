@@ -133,7 +133,7 @@ draws_disk_io_time_graph() {
         'http://localhost/graph.png?h=testhost&p=disk&pi=sda&t=disk_io_time') || return 1
     [ "$type" = "image/png" ] || { echo "Content type: $type"; return 1; }
     in_container curl -fsS -o /dev/null 'http://localhost/api/graph?h=testhost&p=disk&pi=sda&t=disk_io_time' || return 1
-    ! docker logs "$CONTAINER" 2>&1 | grep 'CGP: '
+    ! docker logs "$CONTAINER" 2>&1 | grep -E '\[(WARNING|ERROR)\]'
 }
 
 # The image's HEALTHCHECK, run now rather than waiting a minute for Docker

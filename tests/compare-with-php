@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compares the Python CGP with the PHP CGP over the same made-up collectd
-# data: the same hosts, plugins and graphs on every page, and the same
-# rrdtool arguments for every graph. See tests/parity.py.
+# data: the same plugin definitions, hosts, plugins and graphs on every page,
+# and the same lines and colours in every graph. See tests/parity.py.
 #
 # Usage: tests/compare-with-php <python image> [php image, default pedbarbosa/cgp:dev]
 

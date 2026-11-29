@@ -1,25 +1,25 @@
-{% macro graph_card(g, big=false) -%}
-<figure class="card graph{% if big %} big{% endif %}" data-title="{{ g.title|lower }}">
+{% macro graph_card(link) -%}
+<figure class="card graph" data-title="{{ link.title|lower }}">
   <figcaption>
-    <a class="title" href="{{ g.detail }}">{{ g.title }}</a>
+    <a class="title" href="{{ link.detail }}">{{ link.title }}</a>
     <span class="links">
-      <a href="/graph.png?{{ g.query }}" title="rrdtool PNG" download>PNG</a>
+      <a href="/graph.png?{{ link.query }}" title="rrdtool PNG" download>PNG</a>
     </span>
   </figcaption>
-  {% if config.graph_type == "interactive" %}
-  <div class="chart" data-src="/api/graph?{{ g.query }}" data-detail="{{ g.detail }}">
-    <div class="plot" style="height: {{ config.height }}px"><div class="loading" aria-hidden="true"></div></div>
+  {% if settings.graph_type == "interactive" %}
+  <div class="chart" data-src="/api/graph?{{ link.query }}">
+    <div class="plot" style="height: {{ settings.height }}px"><div class="loading" aria-hidden="true"></div></div>
   </div>
   {% else %}
-  <a class="image" href="{{ g.detail }}"><img src="/graph.{{ config.graph_type }}?{{ g.query }}" alt="{{ g.title }}" loading="lazy"></a>
+  <a class="image" href="{{ link.detail }}"><img src="/graph.{{ settings.graph_type }}?{{ link.query }}" alt="{{ link.title }}" loading="lazy"></a>
   {% endif %}
 </figure>
 {%- endmacro %}
 
 {% macro time_ranges(terms, selected, base_url) -%}
 <div class="segmented" role="group" aria-label="Time range">
-  {% for name, s in terms %}
-  <a href="{{ base_url }}{{ s }}" {% if s == selected %}class="selected" aria-current="true"{% endif %}>{{ name }}</a>
+  {% for name, seconds in terms %}
+  <a href="{{ base_url }}{{ seconds }}" {% if seconds == selected %}class="selected" aria-current="true"{% endif %}>{{ name }}</a>
   {% endfor %}
 </div>
 {%- endmacro %}
