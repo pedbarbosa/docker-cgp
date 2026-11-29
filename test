@@ -18,7 +18,7 @@ CONTAINER="cgp-test-$$"
 RRD_DIR=/var/lib/collectd/rrd/testhost/load
 
 cleanup() {
-    docker rm --force "$CONTAINER" >/dev/null 2>&1 || true
+    docker rm --force "$CONTAINER" "$CONTAINER-ids" "$CONTAINER-tz" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -34,8 +34,9 @@ check() {
     fi
 }
 
+# As the user CGP runs as, like its own processes
 in_container() {
-    docker exec "$CONTAINER" "$@"
+    docker exec --user cgp "$CONTAINER" "$@"
 }
 
 # collectd's files are written by collectd, not CGP's user
@@ -63,10 +64,48 @@ serves_index() {
     return 1
 }
 
-runs_unprivileged() {
-    local uid
-    uid=$(in_container id -u)
-    [ "$uid" != 0 ] || { echo "Runs as root"; return 1; }
+# The user and group IDs of every gunicorn process, e.g. "1000 1000"
+gunicorn_ids() {
+    docker exec "$1" sh -c 'for s in /proc/[0-9]*/status; do
+        grep -q "^Name:.*gunicorn" "$s" 2>/dev/null || continue
+        echo "$(awk "/^Uid:/ {print \$2}" "$s") $(awk "/^Gid:/ {print \$2}" "$s")"
+    done | sort -u'
+}
+
+runs_as_1000_by_default() {
+    local ids
+    ids=$(gunicorn_ids "$CONTAINER")
+    [ "$ids" = "1000 1000" ] || { echo "gunicorn runs as: ${ids:-nothing}"; return 1; }
+}
+
+# TZ sets the timezone of CGP's processes, and /etc/localtime follows it
+honours_tz() {
+    local other="$CONTAINER-tz" result
+    docker run --detach --name "$other" -e TZ=Australia/Brisbane "$IMAGE" >/dev/null || return 1
+    sleep 5
+    result=$(docker exec --user cgp "$other" sh -c '
+        tr "\0" "\n" </proc/1/environ | grep "^TZ="
+        python -c "import time; print(time.strftime(\"%z\"))"
+        readlink /etc/localtime')
+    docker rm --force "$other" >/dev/null
+    [ "$result" = $'TZ=Australia/Brisbane\n+1000\n/usr/share/zoneinfo/Australia/Brisbane' ] \
+        || { echo "With TZ=Australia/Brisbane: $result"; return 1; }
+}
+
+# PUID and PGID change the IDs CGP runs as; docker run --user still works
+honours_puid_pgid() {
+    local other="$CONTAINER-ids" ids
+    docker run --detach --name "$other" -e PUID=1234 -e PGID=2345 "$IMAGE" >/dev/null || return 1
+    sleep 5
+    ids=$(gunicorn_ids "$other")
+    docker exec --user cgp "$other" curl -fsS -o /dev/null http://localhost/ || ids="$ids, not serving"
+    docker rm --force "$other" >/dev/null
+    [ "$ids" = "1234 2345" ] || { echo "With PUID=1234 PGID=2345, gunicorn runs as: $ids"; return 1; }
+    docker run --detach --name "$other" --user 1500:1500 "$IMAGE" >/dev/null || return 1
+    sleep 5
+    ids=$(gunicorn_ids "$other")
+    docker rm --force "$other" >/dev/null
+    [ "$ids" = "1500 1500" ] || { echo "With --user 1500:1500, gunicorn runs as: $ids"; return 1; }
 }
 
 no_app_errors() {
@@ -157,7 +196,9 @@ packages_up_to_date() {
 echo "Testing '$IMAGE' ..."
 check "container starts" starts
 check "serves the CGP index" serves_index
-check "runs as an unprivileged user" runs_unprivileged
+check "runs as 1000:1000 by default" runs_as_1000_by_default
+check "runs as PUID:PGID, or docker run --user" honours_puid_pgid
+check "uses the timezone in TZ" honours_tz
 check "rrdtool creates a collectd database" creates_rrd
 check "lists a host from collectd data" lists_collectd_host
 check "lists a host's graphs" lists_host_graphs

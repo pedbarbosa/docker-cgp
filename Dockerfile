@@ -35,19 +35,19 @@ RUN pip install -r requirements.txt
 COPY LICENSE ./
 COPY cgp ./cgp
 COPY src/entrypoint.sh /entrypoint.sh
-COPY src/cgp-diag /usr/local/bin/cgp-diag
+COPY src/cgp-diag src/cgp-serve /usr/local/bin/
 
-# Run as an unprivileged user, which can still bind port 80 under Docker.
-# sudo lets package managers (e.g. patch_containers) run apt inside the
-# container when it is running as non-root.
-RUN useradd --system --uid 10001 --no-create-home cgp \
+# CGP runs as the user 'cgp', which can still bind port 80 under Docker. The
+# entrypoint starts as root to give it the PUID and PGID asked for (1000 by
+# default), then drops to it. sudo lets package managers (e.g.
+# patch_containers) run apt inside the container as that user.
+RUN groupadd --gid 1000 cgp \
+    && useradd --uid 1000 --gid 1000 --home-dir /home/cgp --no-create-home cgp \
     && echo '%sudo ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/nopasswd \
     && chmod 440 /etc/sudoers.d/nopasswd \
     && usermod -aG sudo cgp \
     && mkdir -p /etc/cgp/plugin \
     && chown -R cgp:cgp /var/cache/fontconfig
-
-USER cgp
 
 EXPOSE 80
 

@@ -10,7 +10,8 @@ this checks what it draws rather than how:
 
 - the same plugin JSON files and types.db as CGP, so a CGP change that isn't
   in cgp/data yet shows up;
-- the same hosts, each host's plugins, and the same graphs on every page;
+- the same hosts, each host's plugins, and the same graphs on every page,
+  apart from the Python CGP's graph of all CPU cores;
 - the same load and memory figures on the index page;
 - for every graph, the same rrdtool options (title, axis label, size, time
   range) and the same lines and areas, with their colours and legends.
@@ -142,6 +143,12 @@ for host in php_hosts:
         py_page = get(PY, f"/host/{host}" + (f"/{plugin}" if plugin else ""))
         php_graphs = sorted(sorted(params(u).items()) for u in re.findall(r'<img src="(/graph\.php\?[^"]+)"', php_page))
         py_graphs = sorted(sorted(params(u).items()) for u in re.findall(r'data-src="(/api/graph\?[^"]+)"', py_page))
+        # the Python CGP's graph of all CPU cores, which the PHP CGP doesn't
+        # have, replaces the per-core graphs on the overview
+        if ("t", "cores") in (item for g in py_graphs for item in g):
+            py_graphs = [g for g in py_graphs if ("t", "cores") not in g]
+            if not plugin:
+                php_graphs = [g for g in php_graphs if ("p", "cpu") not in g]
         if not check(f"graphs on {host}/{plugin or 'overview'}", php_graphs, py_graphs):
             continue
         for g in php_graphs:

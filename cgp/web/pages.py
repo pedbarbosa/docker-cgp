@@ -5,7 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, abort, render_template, request
 
 from ..collectd import GraphId
-from ..graphs import described_by, title
+from ..graphs import listed, title
 from . import context
 from .hosts import UPDATED_CRIT, UPDATED_WARN, HostCards, categorize
 from .params import NAME, WORD, GraphLink, query, valid_params
@@ -28,12 +28,9 @@ def _graph_links(host: str, plugin: str, overview: bool, seconds: int | None) ->
     ctx = context()
     only = ctx.settings.overview_filter.get(plugin) if overview else None
     links = []
-    for graph in ctx.datadir.graphs(host, plugin, ctx.specs):
+    for graph in listed(ctx, host, plugin, overview):
         query_ = graph.query()
         if only and any(query_.get(k, "") != v for k, v in only.items()):
-            continue
-        # types marked as not drawn
-        if ctx.specs.spec(described_by(graph).plugin, graph.type).kind == "none":
             continue
         links.append(GraphLink(graph, seconds or ctx.settings.time_range_for(plugin), title(ctx, graph)))
     return links

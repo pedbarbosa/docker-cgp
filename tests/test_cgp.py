@@ -10,7 +10,7 @@ import pytest
 from cgp import rrd
 from cgp.collectd import FILE_RE, GraphId, PluginSpecs, TypesDB, natural_key
 from cgp.context import Context
-from cgp.graphs import build, colors, default_title, title
+from cgp.graphs import build, colors, default_title, listed, title
 from cgp.graphs.format import number, parse_format, y_limits
 from cgp.settings import Settings
 from cgp.web.hosts import categorize, cpu_used
@@ -128,6 +128,39 @@ def test_stacked_graph_lines_and_colours(context):
     # each area adds the ones above it, defined before it
     assert args.index("CDEF:area_3=avg_3") < args.index("CDEF:area_2=avg_2,area_3,ADDNAN")
     assert "LINE1:area_1#0000ff:User  " in args
+
+
+CPU_STATES = ("idle", "user", "system", "wait")
+
+
+def test_all_cores_graph_comes_first_and_alone_on_the_overview(context):
+    touch(context.settings.datadir, *[f"mc/cpu-{c}/cpu-{s}.rrd" for c in (0, 1, 10) for s in CPU_STATES],
+          *[f"one/cpu-0/cpu-{s}.rrd" for s in CPU_STATES])
+    cores = GraphId("mc", "cpu", "cores")
+    assert listed(context, "mc", "cpu") == [cores, *(GraphId("mc", "cpu", "cpu", plugin_instance=c)
+                                                    for c in ("0", "1", "10"))]
+    assert listed(context, "mc", "cpu", overview=True) == [cores]
+    # one core: nothing to add
+    assert listed(context, "one", "cpu", overview=True) == [GraphId("one", "cpu", "cpu", plugin_instance="0")]
+
+
+def test_all_cores_graph_draws_each_cores_usage_and_their_average(context):
+    touch(context.settings.datadir, *[f"mc/cpu-{c}/cpu-{s}.rrd" for c in (0, 1) for s in CPU_STATES])
+    graph = build(context, GraphId("mc", "cpu", "cores"))
+    assert graph.title == "CPU usage on mc"
+    assert [line.label for line in graph.lines] == ["CPU 0", "CPU 1"]
+    args = graph.rrd_args()
+    assert "CDEF:avg_total_0=avg_idle_0,avg_system_0,ADDNAN,avg_user_0,ADDNAN,avg_wait_0,ADDNAN" in args
+    assert "CDEF:avg_0=avg_total_0,avg_idle_0,-,avg_total_0,/,100,*" in args
+    assert "CDEF:avg_all=avg_0,avg_1,+,2,/" in args
+    assert args[-5].startswith("LINE2:avg_all#000000:Average")
+    # computed from the same definitions in Python, for files with different steps
+    columns = {"avg_idle_0": [75.0, None], "avg_user_0": [25.0, 50.0], "avg_system_0": [None, 0.0],
+               "avg_wait_0": [0.0, 0.0]}
+    total = rrd.compile_rpn("avg_idle_0,avg_user_0,ADDNAN,avg_system_0,ADDNAN,avg_wait_0,ADDNAN")(columns, 2)
+    busy = rrd.compile_rpn("avg_total_0,avg_idle_0,-,avg_total_0,/,100,*")({**columns, "avg_total_0": total}, 2)
+    # unknown, rather than 100% busy, when idle is unknown
+    assert busy == [25.0, None]
 
 
 def test_merged_instances_name_lines_after_disks(context):
