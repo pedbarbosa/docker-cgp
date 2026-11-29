@@ -9,6 +9,7 @@ import os
 import pytest
 
 from cgp import config as config_module
+from cgp import rrd
 from cgp.app import params_from
 from cgp.collectd import FILE_RE, Collectd, Plugins, TypesDB, php_cmp, php_sorted
 from cgp.graphs import (
@@ -190,3 +191,27 @@ def test_request_parameters_are_validated():
     assert params_from({"h": "../etc", "p": "lo/ad", "s": "1d", "pi": "sda 1", "junk": "x"}) == \
         {"pi": "sda 1"}
     assert params_from({"h": "mc;rm", "t": ""}) == {}
+
+
+# --- rrdtool limits and logging ---
+
+def test_rrdtool_limits_from_environment(tmp_path):
+    cfg = config_module.load({"CGP_CONFIG": str(tmp_path / "none.toml"), "CGP_RRDTOOL_MEMORY": "0",
+                              "CGP_RRDTOOL_TIMEOUT": "10"})
+    assert (cfg["rrdtool_memory"], cfg["rrdtool_timeout"], cfg["rrdtool_jobs"]) == (0, 10, 4)
+
+
+def test_rrdtool_commands_are_described_for_logs():
+    args = ["xport", "-s", "e-86400", "-e", "now", "-m", "500",
+            r"DEF:avg_1=/rrd/r/ping/ping-2606\:4700\:\:1111.rrd:value:AVERAGE",
+            r"DEF:min_1=/rrd/r/ping/ping-2606\:4700\:\:1111.rrd:value:MIN", "XPORT:avg_1:avg_1"]
+    assert rrd.describe(args) == "xport -s e-86400 -e now -m 500 1 file(s): /rrd/r/ping/ping-2606:4700::1111.rrd"
+
+
+def test_rrdtool_failures_raise(config):
+    config["rrdtool"] = "/bin/false"
+    with pytest.raises(rrd.RRDError, match="exited 1"):
+        rrd.run(config, ["info", "x.rrd"])
+    config["rrdtool"] = "/no/such/rrdtool"
+    with pytest.raises(rrd.RRDError):
+        rrd.run(config, ["info", "x.rrd"])

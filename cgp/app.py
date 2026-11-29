@@ -9,7 +9,7 @@ import re
 import time
 from urllib.parse import urlencode
 
-from flask import Flask, Response, abort, jsonify, render_template, request, send_file
+from flask import Flask, Response, abort, g, jsonify, render_template, request, send_file
 from werkzeug.exceptions import HTTPException
 
 from . import config as config_module
@@ -40,6 +40,15 @@ PARAM_RULES = {
     "w": ("width", None),
 }
 GRAPH_KEYS = ("p", "c", "pi", "t", "ti")
+
+
+def rss_mb() -> int | None:
+    """This process's resident memory in MB (Linux only)."""
+    try:
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // (1024 * 1024)
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def _numeric(value: str) -> bool:
@@ -351,6 +360,18 @@ def create_app(config: dict | None = None) -> Flask:
         if request.path.startswith("/api/"):
             return jsonify(error=e.description), e.code
         return render_template("error.html", code=e.code, message=e.description, crumbs=[]), e.code
+
+    @app.before_request
+    def start_timer():
+        g.started = time.monotonic()
+
+    @app.after_request
+    def log_slow(resp: Response) -> Response:
+        took = time.monotonic() - g.get("started", time.monotonic())
+        if took >= float(config["slow_seconds"]):
+            log.warning("CGP: slow request, %.2fs, status %s, %s MB resident in worker %d: %s",
+                        took, resp.status_code, rss_mb(), os.getpid(), request.full_path.rstrip("?"))
+        return resp
 
     @app.after_request
     def security_headers(resp: Response) -> Response:

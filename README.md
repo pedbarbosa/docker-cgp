@@ -121,7 +121,23 @@ Web = ["web1", "web2"]
       CGP_OVERVIEW: load,cpu,memory,interface
 ```
 
-Plugin JSON files in `/etc/cgp/plugin/` (`plugin_dir`) are merged over CGP's own, as `plugin/local/` was in the PHP CGP. `CGP_WORKERS` and `CGP_THREADS` set gunicorn's processes (2) and threads per process (8), and `PORT` its port (80).
+Plugin JSON files in `/etc/cgp/plugin/` (`plugin_dir`) are merged over CGP's own, as `plugin/local/` was in the PHP CGP. `CGP_WORKERS` and `CGP_THREADS` set gunicorn's processes (2) and threads per process (8), `CGP_MAX_REQUESTS` how many requests a process serves before it's replaced (5000), and `PORT` its port (80).
+
+Settings that aren't in the PHP CGP, to keep one graph from taking the host down:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `rrdtool_timeout` | `30` | Seconds before an rrdtool process is killed |
+| `rrdtool_memory` | `1024` | Memory (address space) each rrdtool process may use, in MB; `0` for no limit |
+| `rrdtool_jobs` | `4` | rrdtool processes running at once in each gunicorn process; others wait |
+| `slow_seconds` | `5` | Requests and rrdtool runs taking longer are logged |
+
+### Debugging
+
+- `docker logs cgp` has every request, errors, and slow requests and rrdtool runs, with the files they read. `CGP_LOG_LEVEL=DEBUG` logs every rrdtool run with its time and output size.
+- `docker exec cgp cgp-diag` lists the container's processes with their memory and CPU time.
+- `docker exec cgp cgp-diag stacks` prints what each gunicorn process's threads are doing to `docker logs`, for one that is stuck or busy.
+- `docker exec cgp cgp-diag <host> [plugin ...]` describes the RRD files of each graph (step, last update, archives) and times drawing it at every time range.
 
 ### Building and testing
 

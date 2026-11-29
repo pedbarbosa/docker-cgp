@@ -3,6 +3,8 @@
   "use strict";
 
   var LIVE_SECONDS = 60;
+  // longer than the server's rrdtool timeout plus waiting for a free slot
+  var LOAD_TIMEOUT = 90;
   var SI = ["y", "z", "a", "f", "p", "n", "µ", "m", "", "k", "M", "G", "T", "P", "E", "Z", "Y"];
   var charts = [];
 
@@ -68,6 +70,13 @@
     return cssVar("--scheme") === "dark";
   }
 
+  // A light, neutral grey such as CPU idle's e8e8e8
+  function isBlank(hex) {
+    var rgb = hexToRgb(hex);
+    var lo = Math.min.apply(null, rgb), hi = Math.max.apply(null, rgb);
+    return lo >= 0xd0 && hi - lo <= 0x10;
+  }
+
   // Near-black lines (e.g. CPU steal) disappear on a dark background
   function lineColor(hex) {
     if (!isDark()) return hex;
@@ -103,7 +112,12 @@
     var url = self.src + "&w=" + Math.round(width);
     if (self.zoomed()) url += "&start=" + self.start + "&end=" + self.end;
     self.el.classList.add("busy");
-    fetch(url, reload ? { cache: "no-cache" } : {})
+    // give up rather than spin forever when the server is stuck
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller && setTimeout(function () { controller.abort(); }, LOAD_TIMEOUT * 1000);
+    var init = reload ? { cache: "no-cache" } : {};
+    if (controller) init.signal = controller.signal;
+    fetch(url, init)
       .then(function (r) {
         return r.json().then(function (body) { return { ok: r.ok, body: body }; });
       })
@@ -118,13 +132,15 @@
         self.render();
       })
       .catch(function (e) {
+        if (self.uplot) { self.uplot.destroy(); self.uplot = null; }
         self.plot.innerHTML = "";
         var p = document.createElement("p");
         p.className = "chart-error";
-        p.textContent = e.message;
+        p.textContent = e.name === "AbortError" ? "The graph took too long to load" : e.message;
         self.plot.appendChild(p);
       })
       .finally(function () {
+        clearTimeout(timer);
         self.loading = false;
         self.el.classList.remove("busy");
       });
@@ -153,7 +169,9 @@
         show: !self.hidden[i],
       };
       if (s.dash) opts.dash = [6, 4];
-      if (s.fill) opts.fill = opaque ? mix(s.color, surface.charAt(0) === "#" ? surface : "#ffffff", isDark() ? 0.45 : 0.3)
+      // light grey marks unused capacity (CPU idle, apache's open slots):
+      // leave it unfilled, so the band above the busy states stays empty
+      if (s.fill && !(opaque && isBlank(s.color))) opts.fill = opaque ? mix(s.color, surface.charAt(0) === "#" ? surface : "#ffffff", isDark() ? 0.45 : 0.3)
                                      : alpha(s.color, 0.22);
       return opts;
     }));

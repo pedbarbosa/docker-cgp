@@ -11,6 +11,8 @@ exec gunicorn \
   --workers "${CGP_WORKERS:-2}" \
   --threads "${CGP_THREADS:-8}" \
   --worker-class gthread \
+  --max-requests "${CGP_MAX_REQUESTS:-5000}" \
+  --max-requests-jitter 500 \
   --access-logfile - \
   --forwarded-allow-ips '*' \
   --no-control-socket \

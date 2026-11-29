@@ -35,6 +35,7 @@ RUN pip install -r requirements.txt
 COPY LICENSE ./
 COPY cgp ./cgp
 COPY src/entrypoint.sh /entrypoint.sh
+COPY src/cgp-diag /usr/local/bin/cgp-diag
 
 # Run as an unprivileged user, which can still bind port 80 under Docker.
 # sudo lets package managers (e.g. patch_containers) run apt inside the
