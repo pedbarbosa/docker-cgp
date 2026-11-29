@@ -14,7 +14,6 @@ services:
     image: pedbarbosa/cgp:python
     container_name: cgp
     volumes:
-      - /etc/localtime:/etc/localtime:ro
       - /var/lib/collectd/rrd:/var/lib/collectd/rrd:ro
       # optional: settings and extra plugin JSON files, see below
       # - ./cgp:/etc/cgp:ro
@@ -22,12 +21,14 @@ services:
       # the user and group CGP runs as, 1000 by default
       PUID: "1000"
       PGID: "1000"
+      # the timezone of rrdtool's images and the logs, UTC by default
+      TZ: Australia/Brisbane
     ports:
       - 8085:80
     restart: unless-stopped
 ```
 
-It is a drop-in replacement for the PHP image: it listens on port 80, reads `/var/lib/collectd/rrd`, and works with the same `curl` healthcheck. It runs gunicorn as an unprivileged user, with the IDs in `PUID` and `PGID` (1000 and 1000 when they're unset), and has its own `HEALTHCHECK`. The container starts as root to set those IDs, then drops to them; with `docker run --user` (or compose's `user:`) it runs as that user instead, and ignores `PUID` and `PGID`. `docker exec` runs as root unless given `--user cgp`.
+It is a drop-in replacement for the PHP image: it listens on port 80, reads `/var/lib/collectd/rrd`, and works with the same `curl` healthcheck. It runs gunicorn as an unprivileged user, with the IDs in `PUID` and `PGID` (1000 and 1000 when they're unset), and has its own `HEALTHCHECK`. The container starts as root to set those IDs, then drops to them; with `docker run --user` (or compose's `user:`) it runs as that user instead, and ignores `PUID` and `PGID`. `docker exec` runs as root unless given `--user cgp`. `TZ` sets the timezone, and the container's `/etc/localtime` follows it; mounting the host's `/etc/localtime` still works, but isn't needed.
 
 ### What's new compared with the PHP CGP
 
@@ -82,7 +83,7 @@ Checked against CGP `dev` (5b72ff2). The Python CGP is written in its own way ra
 | Request validation, error image for bad requests | Same rules; host names must also be directories inside the datadir |
 | Footer with CGP's version and licence | The image's docker-cgp commit and the GPLv3 licence |
 | `index.php`, `host.php`, `detail.php`, `graph.php` URLs | New URLs, below; the old ones aren't kept |
-| Graph times in the server's timezone (`default_timezone`) | rrdtool images: same. Interactive graphs: the browser's timezone |
+| Graph times in the server's timezone (`default_timezone`) | rrdtool images: the container's, set with `TZ` (`default_timezone` when there's neither `TZ` nor `/etc/localtime`). Interactive graphs: the browser's timezone |
 
 ### Pages and URLs
 
