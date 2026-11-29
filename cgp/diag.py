@@ -22,7 +22,7 @@ from pathlib import Path
 
 from . import rrd
 from .context import Context
-from .graphs import build
+from .graphs import build, listed
 
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -122,13 +122,28 @@ def describe_rrd(context: Context, path: Path) -> str:
     return "\n".join(lines)
 
 
+def stack_report(chart: dict) -> str:
+    """How far a stacked graph's top strays from flat, e.g. CPU states that
+    should add up to 100, and which lines are unknown where others aren't:
+    a gap in one line drops every line stacked on it."""
+    lines = [s for s in chart["series"] if s.get("hover") is not None]
+    rows = [r for r in range(len(chart["timestamps"])) if any(s["hover"][r] is not None for s in lines)]
+    tops = [chart["series"][0]["values"][r] for r in rows if chart["series"][0]["values"][r] is not None]
+    if not tops:
+        return "      stack: no data"
+    gaps = {s["label"]: sum(s["hover"][r] is None for r in rows) for s in lines}
+    gaps_text = ", ".join(f"{label} {n}" for label, n in gaps.items() if n) or "none"
+    return (f"      stack total over {len(rows)} rows of {chart['step']}s: min {min(tops):.2f}, "
+            f"avg {sum(tops) / len(tops):.2f}, max {max(tops):.2f}; rows where a line is unknown: {gaps_text}")
+
+
 def time_graphs(context: Context, host: str, plugin_names: list[str]) -> None:
     datadir, settings = context.datadir, context.settings
     if not datadir.host_dir(host):
         sys.exit(f"No host {host!r} in {settings.datadir}; hosts: {', '.join(datadir.hosts())}")
     ranges = sorted(set(settings.term.values()))
     for plugin in plugin_names or datadir.plugins(host):
-        graph_ids = datadir.graphs(host, plugin, context.specs)
+        graph_ids = listed(context, host, plugin)
         print(f"\n== {host}/{plugin}: {len(graph_ids)} graph(s)")
         for graph_id in graph_ids:
             label = "&".join(f"{k}={v}" for k, v in graph_id.query().items())
@@ -159,6 +174,8 @@ def time_graphs(context: Context, host: str, plugin_names: list[str]) -> None:
                     image = f"PNG FAILED: {e}"
                 flag = "  <-- slow" if took >= settings.slow_seconds else ""
                 print(f"    {seconds:>9}s: chart {took:6.2f}s, {result}; {image}{flag}")
+                if graph.kind == "stacked" and seconds == ranges[0] and not result.startswith("FAILED"):
+                    print(stack_report(chart))
 
 
 def main(argv: list[str]) -> None:

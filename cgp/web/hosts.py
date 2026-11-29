@@ -12,6 +12,7 @@ from .. import rrd
 from ..collectd import GraphId
 from ..context import Context
 from ..graphs import build
+from ..graphs.cores import cpu_state_files
 from ..settings import Settings
 
 log = logging.getLogger(__name__)
@@ -157,12 +158,7 @@ class HostCards:
     def _cpu(self, host: str) -> Figure | None:
         """CPU used over the last minute, from the cpu plugin's files by state:
         cpu-* (jiffies) or, with ValuesPercentage, percent-*."""
-        by_type: dict[str, list] = {"cpu": [], "percent": []}
-        for f in self.context.datadir.files(host):
-            g = f.graph
-            if g.plugin == "cpu" and g.type in by_type and g.type_instance and not g.category:
-                by_type[g.type].append(f)
-        files = by_type["percent"] or by_type["cpu"]
+        files = cpu_state_files(self.context.datadir, host)
         if not files:
             return None
         rrd.flush(self.settings, [f.identifier for f in files])

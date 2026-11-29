@@ -7,7 +7,9 @@ from dataclasses import replace
 
 from ..collectd import GraphId, GraphSpec
 from ..context import Context
+from . import cores
 from .base import Graph
+from .cores import CoresGraph
 from .default import DefaultGraph
 from .io import IOGraph
 from .stacked import StackedGraph
@@ -18,6 +20,7 @@ KINDS: dict[str, type[Graph]] = {
     "stacked": StackedGraph,
     "io": IOGraph,
     "uptime": UptimeGraph,
+    cores.TYPE: CoresGraph,
 }
 
 
@@ -42,11 +45,28 @@ def default_title(graph: GraphId) -> str:
     return title
 
 
+def spec_for(context: Context, graph: GraphId) -> GraphSpec:
+    """How to draw the graph: its plugin JSON entry, or CGP's own for graphs
+    no plugin JSON describes (all CPU cores)."""
+    if graph.plugin == "cpu" and graph.type == cores.TYPE:
+        return cores.SPEC
+    return context.specs.spec(described_by(graph).plugin, graph.type)
+
+
+def listed(context: Context, host: str, plugin: str, overview: bool = False) -> list[GraphId]:
+    """A plugin's graphs on a host's pages: all CPU cores' graph first, and
+    on the overview, alone."""
+    graphs = context.datadir.graphs(host, plugin, context.specs)
+    if plugin == "cpu" and cores.core_files(context.datadir, host):
+        graphs = [cores.graph_id(host)] if overview else [cores.graph_id(host), *graphs]
+    return [g for g in graphs if spec_for(context, g).kind != "none"]
+
+
 def title(context: Context, graph: GraphId, spec: GraphSpec | None = None) -> str:
     """A graph's title, from its plugin JSON's template, e.g.
     "CPU-{{PI}} usage on {{HOST}}"."""
     described = described_by(graph)
-    spec = spec or context.specs.spec(described.plugin, graph.type)
+    spec = spec or spec_for(context, graph)
     if spec.title is None:
         return default_title(graph)
     return (spec.title.replace("{{PI}}", described.plugin_instance)
@@ -59,7 +79,7 @@ def build(context: Context, graph: GraphId, *, seconds: int | None = None, width
     """The graph, or None for types marked as not drawn ("type": "none")."""
     settings = context.settings
     described = described_by(graph)
-    spec = context.specs.spec(described.plugin, graph.type)
+    spec = spec_for(context, graph)
     if spec.kind == "none":
         return None
     # without a plugin instance, a line for each plugin instance's file
@@ -73,7 +93,8 @@ def build(context: Context, graph: GraphId, *, seconds: int | None = None, width
         settings=settings,
         id=graph,
         spec=spec,
-        files=context.datadir.graph_files(graph, merged),
+        files=([f for files in cores.core_files(context.datadir, graph.host).values() for f in files]
+               if spec.kind == cores.TYPE else context.datadir.graph_files(graph, merged)),
         data_sources=data_sources,
         title=title(context, graph, spec),
         vertical=spec.vertical.replace("{{ND}}", size.capitalize()) if spec.vertical else None,
