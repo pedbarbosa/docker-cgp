@@ -10,9 +10,11 @@ one bad graph can't take the whole host down with it.
 
 from __future__ import annotations
 
+import bisect
 import logging
 import math
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -160,8 +162,30 @@ class Xport:
     columns: dict[str, list[float | None]] = field(default_factory=dict)
 
 
+# Rows beyond this multiple of what was asked for are consolidated in Python,
+# so an unexpected rrdtool result can't fill the worker's memory or the page
+MAX_ROWS_FACTOR = 4
+
+
 def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vnames: list[str]) -> Xport:
-    """Export vnames computed from defs, as columns of floats (None when unknown)."""
+    """Export vnames computed from defs, as columns of floats (None when unknown).
+
+    When the RRD files have different steps (e.g. ping targets added with
+    another interval), rrdtool combines them at the greatest common divisor
+    of their steps: a year of 10s and 30s files comes back as 1.5 million
+    rows whatever -m says. Then each step's files are exported on their own,
+    resampled onto the coarsest one's rows, and the CDEFs are computed here.
+    """
+    groups = _groups_by_step(config, defs)
+    if len(groups) > 1:
+        try:
+            return _xport_mixed(config, start, end, maxrows, defs, vnames, groups)
+        except _Unsupported as e:
+            log.warning("CGP: can't combine RRD files with different steps here (%s), asking rrdtool", e)
+    return _xport(config, start, end, maxrows, defs, vnames)
+
+
+def _xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vnames: list[str]) -> Xport:
     # XPORT legends are the vnames, so columns can be found by name
     args = ["xport", "-s", start, "-e", end, "-m", str(maxrows), *defs]
     args += [f"XPORT:{v}:{v}" for v in vnames]
@@ -181,11 +205,216 @@ def xport(config: dict, start: str, end: str, maxrows: int, defs: list[str], vna
             except (TypeError, ValueError):
                 value = math.nan
             result.columns[name].append(None if math.isnan(value) or math.isinf(value) else value)
-    # -m is only a hint to rrdtool; far more rows would mean a huge page
-    if len(result.timestamps) > 4 * maxrows:
-        log.warning("CGP: rrdtool xport gave %d rows (step %ds) where %d were asked for: %s",
-                    len(result.timestamps), step, maxrows, describe(args))
+    # -m is only a hint to rrdtool
+    rows = len(result.timestamps)
+    if rows > MAX_ROWS_FACTOR * maxrows:
+        log.warning("CGP: rrdtool xport gave %d rows (step %ds) where %d were asked for, consolidating them: %s",
+                    rows, step, maxrows, describe(args))
+        factor = -(-rows // maxrows)
+        grid = result.timestamps[factor - 1::factor]
+        if grid[-1] != result.timestamps[-1]:
+            grid.append(result.timestamps[-1])
+        result = resample(result, grid, step * factor, {name: _cf_from_name(name) for name in legend})
     return result
+
+
+# --- RRD files with different steps ---
+
+class _Unsupported(Exception):
+    pass
+
+
+_step_cache: dict[tuple[str, int], int | None] = {}
+
+
+def file_step(config: dict, path: str) -> int | None:
+    """An RRD file's step, which never changes once it's created."""
+    try:
+        key = (path, os.stat(path).st_ino)
+    except OSError:
+        return None
+    if key not in _step_cache:
+        i = info(config, path)
+        _step_cache[key] = int(float(i["step"])) if i and "step" in i else None
+    return _step_cache[key]
+
+
+def parse_def(definition: str) -> tuple[str, str, str, str]:
+    """DEF:vname=file:ds:CF[:options] as (vname, file, ds, CF), unescaping the file name."""
+    vname, _, rest = definition[len("DEF:"):].partition("=")
+    parts, current, i = [], "", 0
+    while i < len(rest):
+        c = rest[i]
+        if c == "\\" and i + 1 < len(rest):
+            current += rest[i + 1]
+            i += 2
+            continue
+        if c == ":":
+            parts.append(current)
+            current = ""
+        else:
+            current += c
+        i += 1
+    parts.append(current)
+    if len(parts) < 3:
+        raise _Unsupported(f"unexpected {definition}")
+    return vname, parts[0], parts[1], parts[2]
+
+
+def _groups_by_step(config: dict, defs: list[str]) -> dict[int | None, list[str]]:
+    groups: dict[int | None, list[str]] = {}
+    for d in defs:
+        if d.startswith("DEF:"):
+            try:
+                path = parse_def(d)[1]
+            except _Unsupported:
+                return {}
+            groups.setdefault(file_step(config, path), []).append(d)
+    return groups
+
+
+def _cf_from_name(name: str) -> str:
+    # CGP's vnames start with the consolidation they show: min_…, max_…, avg_…
+    return "MIN" if name.startswith("min") else "MAX" if name.startswith("max") else "AVERAGE"
+
+
+def resample(x: Xport, grid: list[int], step: int, cfs: dict[str, str]) -> Xport:
+    """Consolidate x's rows into rows ending at the grid's times, each covering step seconds."""
+    acc: dict[str, list] = {name: [None] * len(grid) for name in x.columns}
+    counts: dict[str, list[int]] = {name: [0] * len(grid) for name in x.columns}
+    for i, t in enumerate(x.timestamps):
+        k = bisect.bisect_left(grid, t)
+        if k >= len(grid) or grid[k] - step >= t:
+            continue
+        for name, column in x.columns.items():
+            v = column[i]
+            if v is None:
+                continue
+            cur = acc[name][k]
+            cf = cfs.get(name, "AVERAGE")
+            if cur is None:
+                acc[name][k] = v
+            elif cf == "MIN":
+                acc[name][k] = min(cur, v)
+            elif cf == "MAX":
+                acc[name][k] = max(cur, v)
+            else:
+                acc[name][k] = cur + v
+            counts[name][k] += 1
+    for name in acc:
+        if cfs.get(name, "AVERAGE") not in ("MIN", "MAX"):
+            acc[name] = [None if v is None else v / n for v, n in zip(acc[name], counts[name])]
+    return Xport(start=grid[0] - step if grid else x.start, end=grid[-1] if grid else x.end, step=step,
+                 timestamps=list(grid), columns=acc)
+
+
+def _xport_mixed(config, start, end, maxrows, defs, vnames, groups) -> Xport:
+    cdefs = []
+    for d in defs:
+        if d.startswith("CDEF:"):
+            name, _, expr = d[len("CDEF:"):].partition("=")
+            cdefs.append((name, compile_rpn(expr)))
+        elif not d.startswith("DEF:"):
+            raise _Unsupported(d.split(":", 1)[0])
+    cfs = {}
+    parts = []
+    for group in groups.values():
+        names = [parse_def(d)[0] for d in group]
+        cfs.update({parse_def(d)[0]: parse_def(d)[3] for d in group})
+        parts.append(_xport(config, start, end, maxrows, group, names))
+    # the coarsest export's rows, with the finer ones consolidated into them
+    ref = max(parts, key=lambda p: (p.step, -len(p.timestamps)))
+    columns: dict[str, list] = {}
+    for p in parts:
+        columns.update(p.columns if p is ref else resample(p, ref.timestamps, ref.step, cfs).columns)
+    n = len(ref.timestamps)
+    for name, fn in cdefs:
+        columns[name] = fn(columns, n)
+    missing = [v for v in vnames if v not in columns]
+    if missing:
+        raise _Unsupported(f"no {', '.join(missing)}")
+    log.debug("CGP: combined %d RRD steps (%s) at %ds", len(groups), ", ".join(map(str, groups)), ref.step)
+    return Xport(start=ref.start, end=ref.end, step=ref.step, timestamps=ref.timestamps,
+                 columns={v: columns[v] for v in vnames})
+
+
+# --- the few RPN operators CGP's CDEFs use, as rrdtool computes them ---
+
+def _addnan(a, b):
+    if math.isnan(a):
+        return b
+    return a if math.isnan(b) else a + b
+
+
+def _compare(op):
+    return lambda a, b: math.nan if math.isnan(a) or math.isnan(b) else float(op(a, b))
+
+
+def _div(a, b):
+    try:
+        return a / b
+    except ZeroDivisionError:
+        return math.nan
+
+
+_BINARY = {
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "/": _div,
+    "ADDNAN": _addnan,
+    "MIN": lambda a, b: math.nan if math.isnan(a) or math.isnan(b) else min(a, b),
+    "MAX": lambda a, b: math.nan if math.isnan(a) or math.isnan(b) else max(a, b),
+    "LT": _compare(lambda a, b: a < b),
+    "LE": _compare(lambda a, b: a <= b),
+    "GT": _compare(lambda a, b: a > b),
+    "GE": _compare(lambda a, b: a >= b),
+    "EQ": _compare(lambda a, b: a == b),
+    "NE": _compare(lambda a, b: a != b),
+}
+
+
+def compile_rpn(expr: str):
+    """A function computing an RPN expression for each row of the columns."""
+    tokens = expr.split(",")
+    for tok in tokens:
+        if tok not in _BINARY and tok not in ("IF", "UN") and not re.fullmatch(r"\w+|[-+]?[\d.]+(e[-+]?\d+)?", tok, re.I):
+            raise _Unsupported(f"RPN {tok}")
+
+    def compute(columns: dict, n: int) -> list:
+        program = []
+        for tok in tokens:
+            if tok in _BINARY or tok in ("IF", "UN"):
+                program.append((tok, None))
+            elif tok in columns:
+                program.append(("col", columns[tok]))
+            else:
+                try:
+                    program.append(("num", float(tok)))
+                except ValueError:
+                    raise _Unsupported(f"unknown name {tok}") from None
+        out = []
+        for i in range(n):
+            stack = []
+            for op, arg in program:
+                if op == "col":
+                    v = arg[i] if i < len(arg) else None
+                    stack.append(math.nan if v is None else v)
+                elif op == "num":
+                    stack.append(arg)
+                elif op == "UN":
+                    stack.append(1.0 if math.isnan(stack.pop()) else 0.0)
+                elif op == "IF":
+                    c, b, a = stack.pop(), stack.pop(), stack.pop()
+                    stack.append(c if math.isnan(a) or a == 0 else b)
+                else:
+                    b, a = stack.pop(), stack.pop()
+                    stack.append(_BINARY[op](a, b))
+            v = stack[-1] if stack else math.nan
+            out.append(None if math.isnan(v) or math.isinf(v) else v)
+        return out
+
+    return compute
 
 
 # --- flushing ---
