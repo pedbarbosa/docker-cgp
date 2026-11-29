@@ -184,10 +184,13 @@ healthcheck_passes() {
 }
 
 # Fails when Debian's repositories can't be reached, as well as when
-# packages are out of date
+# packages are out of date. Behind a proxy (http_proxy set, e.g. in a
+# devcontainer), apt uses it too.
 packages_up_to_date() {
-    local output
-    output=$(docker run --rm --user root --entrypoint sh "$IMAGE" -c \
+    local output proxy=()
+    [ -z "${http_proxy:-}" ] || proxy+=(-e "http_proxy=$http_proxy")
+    [ -z "${https_proxy:-}" ] || proxy+=(-e "https_proxy=$https_proxy")
+    output=$(docker run --rm --user root "${proxy[@]}" --entrypoint sh "$IMAGE" -c \
         'apt-get update -qq --error-on=any && apt-get -s -q --with-new-pkgs upgrade' 2>&1) \
         || { echo "$output"; return 1; }
     ! grep '^Inst ' <<<"$output"

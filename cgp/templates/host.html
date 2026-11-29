@@ -10,6 +10,7 @@
       {{ time_ranges(terms, selected, request.path ~ "?s=") }}
       <input type="search" id="filter" placeholder="Filter graphs" aria-label="Filter graphs" autocomplete="off">
     </div>
+    <p class="notice" id="all-empty" hidden>None of these graphs has data for this time range. Turn on <strong>Empty</strong>, top right, to show them anyway.</p>
     {% for name, links in sections %}
     <section class="plugin" id="{{ name }}">
       <h2><a href="/host/{{ host|urlencode }}/{{ name }}{% if seconds %}?s={{ seconds }}{% endif %}">{{ name }}</a></h2>

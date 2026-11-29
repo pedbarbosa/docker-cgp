@@ -63,12 +63,23 @@ export class Chart {
       if (!response.ok) throw new Error(body.error || "Couldn't load the graph");
       this.data = body;
       this.render();
+      this.markEmpty();
     } catch (e) {
       this.showError(e.name === "TimeoutError" ? "The graph took too long to load" : e.message);
     } finally {
       this.loading = false;
       this.el.classList.remove("busy");
     }
+  }
+
+  // no data at all for the time range: hidden unless it's the page's only graph
+  get empty() {
+    return this.data !== null && this.data.series.every((s) => s.values.every((v) => v === null));
+  }
+
+  markEmpty() {
+    this.el.closest(".card")?.classList.toggle("empty", this.empty && charts.length > 1);
+    document.dispatchEvent(new CustomEvent("cgp:chart", { detail: this }));
   }
 
   clear() {

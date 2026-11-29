@@ -138,7 +138,8 @@ h1 { font-size: 1.3rem; font-weight: 600; margin: 0 0 0.75rem; }
   font-size: 0.85rem;
 }
 .toggle input { margin: 0; accent-color: var(--ok); }
-body.live .toggle { color: var(--ok); border-color: var(--ok); }
+.toggle:has(input:checked) { color: var(--ok); border-color: var(--ok); }
+.toggle[hidden] { display: none; }
 
 .icon-button {
   display: inline-grid;
@@ -304,6 +305,8 @@ section.plugin { margin-bottom: 1.5rem; }
 section.plugin h2 { font-size: 1.05rem; font-weight: 600; margin: 0 0 0.6rem; }
 section.plugin h2 a { color: var(--text); }
 .filtered { display: none !important; }
+/* graphs without data for the time range, unless "Empty" is on */
+body:not(.show-empty) .card.empty { display: none; }
 
 .graphs {
   display: grid;

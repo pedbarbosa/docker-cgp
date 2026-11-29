@@ -40,6 +40,7 @@ It is a drop-in replacement for the PHP image: it listens on port 80, reads `/va
 - **Light and dark themes** that follow the system, with a toggle in the top bar.
 - **Live mode**: graphs reload every minute, except zoomed ones. On the index page, the whole page reloads.
 - **Filter box** on host pages, e.g. `temperature` on the SMART page.
+- **Empty graphs hidden**: graphs without data for the time range are hidden, unless one is the page's only graph. The **Empty** toggle in the top bar shows them.
 - **Lazy loading**: graphs load as they scroll into view, so long pages (SMART, disks) open quickly.
 - **Responsive layout**: on phones, the plugin list becomes a scrolling bar and graphs take the full width.
 - **All CPU cores in one graph**: each core's usage and their average, first on the cpu page and the only CPU graph on the overview, for hosts with more than one core.
