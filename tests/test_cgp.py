@@ -126,7 +126,7 @@ def test_stacked_graph_lines_and_colours(context):
     assert args[:4] == ["-u", "100", "-l", "0"]
     assert f"AREA:area_0#{colors.faded('e8e8e8')}" in args
     # each area adds the ones above it, defined before it
-    assert args.index("CDEF:area_3=avg_3") < args.index("CDEF:area_2=avg_2,area_3,ADDNAN")
+    assert args.index("CDEF:area_3=pct_3") < args.index("CDEF:area_2=pct_2,area_3,ADDNAN")
     assert "LINE1:area_1#0000ff:User  " in args
 
 
@@ -161,6 +161,24 @@ def test_all_cores_graph_draws_each_cores_usage_and_their_average(context):
     busy = rrd.compile_rpn("avg_total_0,avg_idle_0,-,avg_total_0,/,100,*")({**columns, "avg_total_0": total}, 2)
     # unknown, rather than 100% busy, when idle is unknown
     assert busy == [25.0, None]
+
+
+def test_cpu_states_are_drawn_as_shares_of_their_total(context):
+    touch(context.settings.datadir, *[f"mc/cpu-0/cpu-{s}.rrd" for s in CPU_STATES])
+    graph = build(context, GraphId("mc", "cpu", "cpu", plugin_instance="0"))
+    assert graph.normalise and graph.vertical == "Percent"
+    args = graph.rrd_args()
+    assert "CDEF:avg_total=avg_0,avg_1,ADDNAN,avg_2,ADDNAN,avg_3,ADDNAN" in args
+    assert "CDEF:pct_0=avg_0,100,*,avg_total,/" in args
+    assert "CDEF:area_3=pct_3" in args and "GPRINT:pct_0:AVERAGE:%5.1lf%% Avg," in args
+    # the kernel's states add up to 98.5 here, and wait is unknown in the second row
+    columns = {"avg_0": [70.0, 60.0], "avg_1": [20.0, 30.0], "avg_2": [7.5, 8.5], "avg_3": [1.0, None]}
+    total = rrd.compile_rpn("avg_0,avg_1,ADDNAN,avg_2,ADDNAN,avg_3,ADDNAN")(columns, 2)
+    shares = [rrd.compile_rpn(f"avg_{i},100,*,avg_total,/")({**columns, "avg_total": total}, 2) for i in range(4)]
+    assert [round(sum(v or 0 for v in row), 9) for row in zip(*shares, strict=True)] == [100.0, 100.0]
+    # other stacked graphs keep their units
+    touch(context.settings.datadir, "mc/memory/memory-used.rrd", "mc/memory/memory-free.rrd")
+    assert not build(context, GraphId("mc", "memory", "memory")).normalise
 
 
 def test_merged_instances_name_lines_after_disks(context):

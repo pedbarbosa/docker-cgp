@@ -108,6 +108,9 @@ class Graph:
     height: int = 200
     scale: float | None = None
     percentile: int | None = None
+    # stacked graphs: each line as a percentage of all lines' total, so the
+    # stack always reaches 100 (CPU states the kernel counts short of 100)
+    normalise: bool = False
     lines: list[Line] = field(init=False)
 
     def __post_init__(self) -> None:
