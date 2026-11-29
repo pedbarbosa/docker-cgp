@@ -42,6 +42,7 @@ It is a drop-in replacement for the PHP image: it listens on port 80, reads `/va
 - **Light and dark themes** that follow the system, with a toggle in the top bar.
 - **Live mode**: graphs reload every minute, except zoomed ones. On the index page, the whole page reloads.
 - **Filter box** on host pages, e.g. `temperature` on the SMART page.
+- **CPU states in percent**: each core's stacked CPU graph shows every state as a share of the time the kernel counted, so it always reaches 100%. The kernel samples busy time at each tick but measures idle time exactly, so in jiffies its states add up to a little under 100, more so under bursty load.
 - **Empty graphs hidden**: graphs without data for the time range are hidden, unless one is the page's only graph. The **Empty** toggle in the top bar shows them.
 - **Lazy loading**: graphs load as they scroll into view, so long pages (SMART, disks) open quickly.
 - **Responsive layout**: on phones, the plugin list becomes a scrolling bar and graphs take the full width.
@@ -69,6 +70,7 @@ Checked against CGP `dev` (5b72ff2). The Python CGP is written in its own way ra
 | Default time range per plugin (`time_range`) | Same |
 | Detail page with a large graph | Same, plus zoom, pan and a shareable range |
 | Graph types `default`, `stacked`, `io`, `uptime`, `none` | Same graphs; in the browser: lines, stacked areas, mirrored I/O, and uptime with max/avg lines |
+| CPU graphs per core in jiffies | In percent of the counted total, so the stack reaches 100% |
 | Plugin JSON: titles, legends, colours, `rrdtool_opts`, `scale`, `base`, `datasize`, `legend_format`, `vertical` | Same files, same results |
 | `merge_instances`, `data_sources`, `plugin/local/` overrides | Same, plus a mountable `/etc/cgp/plugin/` |
 | `percentile`, `negative_io`, `graph_minmax`, `graph_smooth`, `network_datasize`, `rrdtool_opts` | Same |

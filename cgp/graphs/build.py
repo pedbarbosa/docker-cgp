@@ -85,10 +85,15 @@ def build(context: Context, graph: GraphId, *, seconds: int | None = None, width
     # without a plugin instance, a line for each plugin instance's file
     merged = spec.merge_instances and not described.plugin_instance
     data_sources = spec.data_sources or context.typesdb.data_sources(graph.type) or ["value"]
+    size = settings.network_datasize
+    vertical = spec.vertical.replace("{{ND}}", size.capitalize()) if spec.vertical else None
+    # CPU states per core, in jiffies: as percentages of their total
+    normalise = graph.plugin == "cpu" and graph.type == "cpu" and spec.kind == "stacked"
+    if normalise:
+        spec, vertical = replace(spec, legend_format="%5.1lf%%"), "Percent"
     scale = spec.scale
     if spec.datasize and settings.network_datasize == "bits":
         scale = (scale or 1) * 8
-    size = settings.network_datasize
     return KINDS.get(spec.kind, DefaultGraph)(
         settings=settings,
         id=graph,
@@ -97,11 +102,12 @@ def build(context: Context, graph: GraphId, *, seconds: int | None = None, width
                if spec.kind == cores.TYPE else context.datadir.graph_files(graph, merged)),
         data_sources=data_sources,
         title=title(context, graph, spec),
-        vertical=spec.vertical.replace("{{ND}}", size.capitalize()) if spec.vertical else None,
+        vertical=vertical,
         merged=merged,
         seconds=seconds or 86400,
         width=width or settings.width,
         height=height or settings.height,
         scale=scale,
         percentile=settings.percentile if graph.type == "if_octets" else None,
+        normalise=normalise,
     )

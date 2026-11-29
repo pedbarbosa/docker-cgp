@@ -15,7 +15,8 @@ this checks what it draws rather than how:
 - the same load and memory figures on the index page;
 - for every graph, the same rrdtool options (title, axis label, size, time
   range) and the same lines and areas, with their colours and legends.
-  Variable names and legend padding may differ.
+  Variable names and legend padding may differ, and the axis label of each
+  core's CPU graph: the Python CGP draws it in percent.
 """
 
 import html
@@ -90,10 +91,21 @@ def same_colour(a, b):
     return all(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) <= 1 for i in (0, 2, 4))
 
 
+def without_option(opts, name):
+    """opts without the option and its value."""
+    if name not in opts:
+        return opts
+    i = opts.index(name)
+    return opts[:i] + opts[i + 2:]
+
+
 def compare_graph(q):
     global failures
     php_opts, php_elements = drawing([str(a) for a in json.loads(get(PHP, f"/cmd.php?{q}"))])
     py_opts, py_elements = drawing(shlex.split(get(PY, f"/graph.txt?{q}").replace("\\\n", " "))[5:])
+    # the Python CGP draws each core's CPU states as percentages of their total
+    if {"p": "cpu", "t": "cpu"}.items() <= params(f"?{q}").items():
+        php_opts, py_opts = (without_option(o, "-v") for o in (php_opts, py_opts))
     check(f"rrdtool options for {q}", php_opts, py_opts)
     if [(k, label) for k, _, label in php_elements] != [(k, label) for k, _, label in py_elements] or \
             not all(same_colour(a[1], b[1]) for a, b in zip(php_elements, py_elements, strict=False)):
